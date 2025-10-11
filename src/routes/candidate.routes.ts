@@ -2,14 +2,12 @@
 
 import { Router } from 'express';
 import { CandidateController } from '../controllers/candidate.controller';
-import { AuditService } from '../services/audit.service';
-import { NotificationService } from '../services/notification.service';
 import { authenticate, authorize } from '../middleware/auth.middleware';
 import { generalRateLimit, uploadRateLimit } from '../middleware/rateLimit.middleware';
 import { body, param, query } from 'express-validator';
 
 const router = Router();
-const candidateController = new CandidateController(AuditService, NotificationService);
+const candidateController = new CandidateController();
 
 // Public routes (no authentication required)
 router.get(

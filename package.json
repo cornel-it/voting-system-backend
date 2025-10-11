@@ -28,6 +28,7 @@
     "cloudinary": "^1.41.1",
     "compression": "^1.7.4",
     "connect-redis": "^7.1.0",
+    "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "crypto": "^1.0.1",
     "csv-parser": "^3.0.0",

@@ -20,10 +20,7 @@ interface AuthRequest extends Request {
 export class CandidateController {
   private candidateService: CandidateService;
 
-  constructor(
-    private auditService: AuditService,
-    private notificationService: NotificationService
-  ) {
+  constructor() {
     this.candidateService = CandidateService.getInstance();
   }
 
