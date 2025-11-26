@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["metrics", "tracing"]
 }
 
 datasource db {
@@ -8,17 +9,18 @@ datasource db {
 }
 
 model Position {
-  id            String      @id @default(cuid())
-  electionId    String
-  name          String
-  description   String?
-  order         Int         @default(0)
-  maxSelections Int         @default(1)
-  minSelections Int         @default(0)
-  candidates    Candidate[]
-  election      Election    @relation(fields: [electionId], references: [id], onDelete: Cascade)
-  results       Result[]
-  votes         Vote[]
+  id                        String                        @id @default(cuid())
+  electionId                String
+  name                      String
+  description               String?
+  order                     Int                           @default(0)
+  maxSelections             Int                           @default(1)
+  minSelections             Int                           @default(0)
+  candidates                Candidate[]
+  election                  Election                      @relation(fields: [electionId], references: [id], onDelete: Cascade)
+  results                   Result[]
+  votes                     Vote[]
+  candidatePreRegistrations CandidatePreRegistration[]    @relation("PreRegPosition")
 
   @@unique([electionId, name])
   @@index([electionId])
@@ -49,6 +51,10 @@ model Vote {
   @@index([electionId, positionId])
   @@index([voterId])
   @@index([voteHash])
+  @@index([castAt])
+  @@index([verified])
+  @@index([electionId, castAt])
+  @@index([voterId, castAt])
 }
 
 model VotingSession {
@@ -115,6 +121,9 @@ model AuditLog {
   @@index([electionId])
   @@index([category])
   @@index([createdAt])
+  @@index([userId, category, createdAt])
+  @@index([category, severity])
+  @@index([severity, createdAt])
 }
 
 model Notification {
@@ -154,6 +163,11 @@ model ElectionNotification {
 
   @@index([electionId])
   @@index([scheduledFor])
+  @@index([sent])
+  @@index([sent, scheduledFor])
+  @@index([type])
+  @@index([sent, scheduledFor, type])
+  @@index([scheduledFor, sent])
 }
 
 model SystemConfig {
@@ -183,6 +197,9 @@ model RefreshToken {
 
   @@index([userId])
   @@index([token])
+  @@index([userId, revokedAt, expiresAt])
+  @@index([expiresAt, revokedAt])
+  @@index([userId, expiresAt])
 }
 
 model VerificationToken {
@@ -543,61 +560,92 @@ model User {
   webSocketConnections   WebSocketConnection[]
   adminElections         Election[]            @relation("ElectionAdmin")
   profileImages          File[]                @relation("ProfileImage")
+  sentAdminInvitations   AdminInvitation[]     @relation("InvitationSender")
+  candidateApplication   CandidatePreRegistration? @relation("ApplicationUser")
+  reviewedApplications   CandidatePreRegistration[] @relation("ApplicationReviewer")
 
   @@index([studentId])
   @@index([email])
   @@index([role])
+  @@index([isActive])
+  @@index([isVerified])
+  @@index([lastLogin])
+  @@index([createdAt])
+  @@index([role, isActive])
+  @@index([role, isVerified])
+  @@index([role, createdAt])
+  @@index([lastLogin, role])
+  @@index([email, isActive])
+  @@index([studentId, isActive])
+  @@index([lockedUntil, isActive])
+  @@index([isActive, isVerified])
+  @@index([isActive, isVerified, faculty])
+  @@index([isActive, isVerified, department])
 }
 
 model Election {
-  id                  String                 @id @default(cuid())
-  title               String
-  description         String
-  type                ElectionType
-  status              ElectionStatus         @default(DRAFT)
-  startDate           DateTime
-  endDate             DateTime
-  registrationStart   DateTime?
-  registrationEnd     DateTime?
-  eligibleFaculties   String[]
-  eligibleDepartments String[]
-  eligibleCourses     String[]
-  eligibleYears       Int[]
-  minVoterAge         Int?
-  maxVoterAge         Int?
-  maxVotesPerPosition Int                    @default(1)
-  allowAbstain        Boolean                @default(true)
-  requireAllPositions Boolean                @default(false)
-  showLiveResults     Boolean                @default(false)
-  requireTwoFactor    Boolean                @default(false)
-  encryptVotes        Boolean                @default(true)
-  anonymousVoting     Boolean                @default(true)
-  coverImage          String?
-  rules               Json?
-  totalEligibleVoters Int                    @default(0)
-  totalVotesCast      Int                    @default(0)
-  turnoutPercentage   Float                  @default(0)
-  createdAt           DateTime               @default(now())
-  updatedAt           DateTime               @updatedAt
-  publishedAt         DateTime?
-  archivedAt          DateTime?
-  createdById         String
-  auditLogs           AuditLog[]
-  campaigns           Campaign[]
-  candidates          Candidate[]
-  createdBy           User                   @relation("ElectionCreator", fields: [createdById], references: [id])
-  notifications       ElectionNotification[]
-  positions           Position[]
-  results             Result[]
-  votes               Vote[]
-  voterEligibility    VoterEligibility[]
-  votingSessions      VotingSession[]
-  admins              User[]                 @relation("ElectionAdmin")
-  coverFiles          File[]                 @relation("ElectionCover")
+  id                      String                        @id @default(cuid())
+  title                   String
+  description             String
+  type                    ElectionType
+  status                  ElectionStatus                @default(DRAFT)
+  startDate               DateTime
+  endDate                 DateTime
+  registrationStart       DateTime?
+  registrationEnd         DateTime?
+  eligibleFaculties       String[]
+  eligibleDepartments     String[]
+  eligibleCourses         String[]
+  eligibleYears           Int[]
+  minVoterAge             Int?
+  maxVoterAge             Int?
+  maxVotesPerPosition     Int                           @default(1)
+  allowAbstain            Boolean                       @default(true)
+  requireAllPositions     Boolean                       @default(false)
+  showLiveResults         Boolean                       @default(false)
+  requireTwoFactor        Boolean                       @default(false)
+  encryptVotes            Boolean                       @default(true)
+  anonymousVoting         Boolean                       @default(true)
+  coverImage              String?
+  rules                   Json?
+  totalEligibleVoters     Int                           @default(0)
+  totalVotesCast          Int                           @default(0)
+  turnoutPercentage       Float                         @default(0)
+  createdAt               DateTime                      @default(now())
+  updatedAt               DateTime                      @updatedAt
+  publishedAt             DateTime?
+  archivedAt              DateTime?
+  createdById             String
+  auditLogs               AuditLog[]
+  campaigns               Campaign[]
+  candidates              Candidate[]
+  createdBy               User                          @relation("ElectionCreator", fields: [createdById], references: [id])
+  notifications           ElectionNotification[]
+  positions               Position[]
+  results                 Result[]
+  votes                   Vote[]
+  voterEligibility        VoterEligibility[]
+  votingSessions          VotingSession[]
+  admins                  User[]                        @relation("ElectionAdmin")
+  coverFiles              File[]                        @relation("ElectionCover")
+  candidatePreRegistrations CandidatePreRegistration[] @relation("PreRegElection")
 
   @@index([status])
   @@index([type])
   @@index([startDate, endDate])
+  @@index([status, endDate])
+  @@index([createdById])
+  @@index([createdAt])
+  @@index([updatedAt])
+  @@index([publishedAt])
+  @@index([status, startDate])
+  @@index([type, status])
+  @@index([status, type, startDate])
+  @@index([status, startDate, endDate])
+  @@index([status, endDate, startDate])
+  // Optimized indexes for frequent scheduler queries
+  @@index([status, startDate, id])
+  @@index([status, endDate, id])
 }
 
 model Candidate {
@@ -640,6 +688,13 @@ model Candidate {
   @@unique([electionId, positionId, studentId])
   @@index([electionId, positionId])
   @@index([status])
+  @@index([electionId])
+  @@index([positionId])
+  @@index([createdAt])
+  @@index([status, electionId])
+  @@index([status, createdAt])
+  @@index([electionId, status])
+  @@index([electionId, createdAt])
 }
 
 model SecurityEvent {
@@ -826,6 +881,96 @@ model FileMetadata {
   @@index([contentType])
 }
 
+// Candidate Pre-Registration Model
+// Students must apply here first before becoming candidates
+model CandidatePreRegistration {
+  id                String              @id @default(cuid())
+  studentId         String
+  email             String
+  firstName         String
+  lastName          String
+  middleName        String?
+  phone             String?
+  faculty           String
+  department        String
+  course            String
+  yearOfStudy       Int
+  intendedPosition  String              // What position they want to run for (text)
+  electionId        String?             // Reference to actual election
+  positionId        String?             // Reference to actual position
+  reason            String              @db.Text // Why they want to run (statement of intent)
+  status            PreRegStatus        @default(PENDING)
+  userId            String?             @unique // Link to created user account (one application per user)
+  approvalToken     String?             @unique
+  tokenExpiry       DateTime?
+  reviewedBy        String?             // Admin user ID who reviewed
+  reviewedAt        DateTime?
+  reviewNotes       String?             @db.Text // Admin's notes during review
+  rejectionReason   String?             @db.Text
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  user              User?               @relation("ApplicationUser", fields: [userId], references: [id])
+  reviewer          User?               @relation("ApplicationReviewer", fields: [reviewedBy], references: [id])
+  election          Election?           @relation("PreRegElection", fields: [electionId], references: [id])
+  position          Position?           @relation("PreRegPosition", fields: [positionId], references: [id])
+
+  @@index([email])
+  @@index([studentId])
+  @@index([status])
+  @@index([approvalToken])
+  @@index([createdAt])
+  @@index([electionId])
+  @@index([positionId])
+}
+
+// Admin Invitation Model
+// Only Super Admins can create admin accounts via invitation
+model AdminInvitation {
+  id              String    @id @default(cuid())
+  email           String
+  invitationToken String    @unique
+  role            UserRole  // ADMIN, MODERATOR, etc. (not SUPER_ADMIN or VOTER)
+  invitedBy       String    // Super Admin user ID
+  expiresAt       DateTime
+  used            Boolean   @default(false)
+  usedAt          DateTime?
+  usedByName      String?   // Name of person who used the invitation
+  usedByStudentId String?   // Student ID of person who registered
+  revokedAt       DateTime?
+  revokedBy       String?   // Admin who revoked the invitation
+  createdAt       DateTime  @default(now())
+
+  inviter         User      @relation("InvitationSender", fields: [invitedBy], references: [id])
+
+  @@index([invitationToken])
+  @@index([email])
+  @@index([used])
+  @@index([expiresAt])
+}
+
+// System Statistics Cache
+// Real-time statistics updated via database triggers for sub-10ms performance
+// Replaces slow COUNT(*) queries that take 2000ms+ on large datasets
+model SystemStats {
+  id        String    @id @default(cuid())
+  key       String    @unique
+  value     Json
+  updatedAt DateTime  @default(now()) @updatedAt
+  expiresAt DateTime?
+
+  @@index([key])
+  @@index([expiresAt])
+}
+
+enum PreRegStatus {
+  PENDING        // Waiting for admin review
+  APPROVED       // Approved, token sent to email
+  REJECTED       // Rejected by admin
+  REGISTERED     // Student completed full registration
+  EXPIRED        // Token expired, need to reapply
+}
+
 enum UserRole {
   SUPER_ADMIN
   ADMIN
@@ -835,6 +980,7 @@ enum UserRole {
 
 enum ElectionType {
   PRESIDENTIAL
+  STUDENT_UNION
   DEPARTMENTAL
   FACULTY
   CLUB
