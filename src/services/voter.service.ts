@@ -2,7 +2,7 @@
 
 import { PrismaClient, User, Election, Vote, VoterEligibility, VotingSession } from '@prisma/client';
 import { prisma } from '../config/database';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { logger, logAudit } from '../utils/logger';
 import { AppError, ValidationError, NotFoundError } from '../utils/errors';
 import { emailService } from '../utils/email';
@@ -359,7 +359,7 @@ export class VoterService {
     const cacheKey = `voter:profile:${userId}`;
 
     if (!includeStats) {
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
       if (cached) {
         return JSON.parse(cached);
       }
@@ -403,7 +403,7 @@ export class VoterService {
     }
 
     if (!includeStats) {
-      await redis.setex(cacheKey, VoterService.CACHE_TTL, JSON.stringify(profile));
+      await redis?.setex(cacheKey, VoterService.CACHE_TTL, JSON.stringify(profile));
     }
 
     return profile;
@@ -461,7 +461,7 @@ export class VoterService {
       });
 
       // Clear cache
-      await redis.del(`voter:profile:${userId}`);
+      await redis?.del(`voter:profile:${userId}`);
 
       logger.info('Voter profile updated', {
         userId,
@@ -799,7 +799,7 @@ export class VoterService {
     const cacheKey = electionId ? `voter-stats:${electionId}` : 'voter-stats:global';
 
     if (useCache) {
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
       if (cached) {
         return JSON.parse(cached);
       }
@@ -891,7 +891,7 @@ export class VoterService {
     };
 
     if (useCache) {
-      await redis.setex(cacheKey, VoterService.CACHE_TTL, JSON.stringify(stats));
+      await redis?.setex(cacheKey, VoterService.CACHE_TTL, JSON.stringify(stats));
     }
 
     return stats;
@@ -1215,7 +1215,7 @@ export class VoterService {
       });
 
       // Clear cache
-      await redis.del(`voter:profile:${voterId}`);
+      await redis?.del(`voter:profile:${voterId}`);
 
       return this.formatVoterProfile(updatedUser);
     });
@@ -1630,7 +1630,7 @@ export class VoterService {
       });
 
       // Clear cache
-      await redis.del(`voter:profile:${voterId}`);
+      await redis?.del(`voter:profile:${voterId}`);
 
       return { studentId: user.studentId };
     });
@@ -1666,9 +1666,9 @@ export class VoterService {
       : ['voter:*', 'voter-stats:*'];
 
     for (const pattern of patterns) {
-      const keys = await redis.keys(pattern);
-      if (keys.length > 0) {
-        await redis.del(...keys);
+      const keys = await redis?.keys(pattern) ?? [];
+      if (keys && keys.length > 0) {
+        await redis?.del(...keys);
       }
     }
   }

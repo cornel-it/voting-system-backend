@@ -28,13 +28,17 @@ export class EmailService {
     // Configure transporter using existing environment variables
     this.transporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST || 'localhost',
-      port: parseInt(process.env.SMTP_PORT || '1025'),
-      secure: process.env.SMTP_SECURE === 'true',
+      port: parseInt(process.env.SMTP_PORT || '587'),
+      secure: process.env.SMTP_SECURE === 'true', // false for port 587, true for 465
       auth: process.env.SMTP_USER ? {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS,
       } : undefined,
-      ignoreTLS: process.env.NODE_ENV === 'development',
+      requireTLS: true, // Force TLS
+      tls: {
+        // Do not fail on invalid certs in development
+        rejectUnauthorized: process.env.NODE_ENV === 'production',
+      },
     });
 
     // Verify transporter configuration
@@ -74,6 +78,7 @@ export class EmailService {
       'candidate-approved',
       'candidate-rejected',
       'candidate-application-received',
+      'candidate-application-confirmation',
       'election-deadline-reminder',
       'election-eligibility',
       'security-alert',
@@ -245,6 +250,30 @@ export class EmailService {
           <p>Best regards,<br>UniElect System</p>
         </div>
       `,
+      'candidate-application-confirmation': `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+          <h1 style="color: #2563eb;">Application Received</h1>
+          <p>Dear {{firstName}},</p>
+          <p>Thank you for submitting your candidate application for <strong>"{{electionTitle}}"</strong>. Your application has been successfully received and is now pending review.</p>
+          <div style="margin: 20px 0; padding: 15px; background-color: #eff6ff; border-left: 4px solid #2563eb; border-radius: 5px;">
+            <p style="margin: 0;"><strong>Application Details:</strong></p>
+            <p>Application ID: {{applicationId}}</p>
+            <p>Election: {{electionTitle}}</p>
+            <p>Position: {{positionName}}</p>
+            <p>Status: <span style="color: #f59e0b; font-weight: 600;">Pending Review</span></p>
+          </div>
+          <div style="margin: 20px 0; padding: 15px; background-color: #fef3c7; border-left: 4px solid #f59e0b; border-radius: 5px;">
+            <p style="margin: 0;"><strong>What happens next?</strong></p>
+            <ul>
+              <li>Our election committee will review your application</li>
+              <li>You will receive an email notification once your application is processed</li>
+              <li>If approved, you will receive a registration link to set up your account</li>
+            </ul>
+          </div>
+          <p>If you have any questions, please contact the election committee.</p>
+          <p>Best regards,<br>UniElect Team</p>
+        </div>
+      `,
       'election-deadline-reminder': `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
           <h1 style="color: #f59e0b;">Voting Deadline Approaching</h1>
@@ -365,7 +394,13 @@ export class EmailService {
       // Use template if provided
       if (template && this.templates.has(template)) {
         const compiledTemplate = this.templates.get(template)!;
-        emailHtml = compiledTemplate(data || {});
+        // Add common template variables
+        const templateData = {
+          ...data,
+          year: new Date().getFullYear(),
+          frontendUrl: process.env.FRONTEND_URL || 'http://localhost:3000',
+        };
+        emailHtml = compiledTemplate(templateData);
       }
 
       // Prepare email options
@@ -648,6 +683,7 @@ export class EmailService {
       email: string;
       firstName: string;
       lastName: string;
+      studentId?: string;
     },
     election: {
       title: string;
@@ -661,6 +697,8 @@ export class EmailService {
       template: 'candidate-approved',
       data: {
         firstName: candidate.firstName,
+        lastName: candidate.lastName,
+        studentId: candidate.studentId,
         electionTitle: election.title,
         position,
         actionUrl: `${process.env.FRONTEND_URL}/elections/${election.id}/candidate-dashboard`,

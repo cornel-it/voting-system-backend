@@ -73,7 +73,7 @@ export class AdminController {
 
       await AuditService.logAction({
         action: 'ADMIN_USER_CREATED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: createdBy,
         metadata: {
@@ -132,7 +132,7 @@ export class AdminController {
 
       await AuditService.logAction({
         action: 'USER_ROLE_UPDATED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: updatedBy,
         metadata: {
@@ -180,7 +180,7 @@ export class AdminController {
 
       await AuditService.logAction({
         action: 'BULK_USER_IMPORT',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: importedBy,
         metadata: {
@@ -274,7 +274,7 @@ export class AdminController {
 
       await AuditService.logAction({
         action: isActive ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: actionBy,
         metadata: {
@@ -328,7 +328,7 @@ export class AdminController {
 
       await AuditService.logAction({
         action: 'SYSTEM_REPORT_GENERATED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: generatedBy,
         metadata: {
@@ -376,7 +376,7 @@ export class AdminController {
 
       await AuditService.logAction({
         action: 'SYSTEM_CACHE_CLEARED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: clearedBy,
         metadata: {
@@ -505,7 +505,7 @@ export class AdminController {
 
       await AuditService.logAction({
         action: 'SYSTEM_NOTIFICATION_SENT',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: sentBy,
         metadata: {

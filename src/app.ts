@@ -129,7 +129,7 @@ if (process.env.NODE_ENV === 'development') {
   }));
 }
 
-// Rate limiting
+// Rate limiting - simple in-memory store for now
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: process.env.NODE_ENV === 'production' ? 100 : 1000, // Limit each IP
@@ -138,22 +138,7 @@ const limiter = rateLimit({
     retryAfter: 15 * 60 * 1000
   },
   standardHeaders: true,
-  legacyHeaders: false,
-  store: {
-    incr: async (key: string) => {
-      const count = await redis.incr(`rate_limit:${key}`);
-      if (count === 1) {
-        await redis.expire(`rate_limit:${key}`, 15 * 60);
-      }
-      return { totalHits: count, resetTime: new Date(Date.now() + 15 * 60 * 1000) };
-    },
-    decrement: async (key: string) => {
-      await redis.decr(`rate_limit:${key}`);
-    },
-    resetKey: async (key: string) => {
-      await redis.del(`rate_limit:${key}`);
-    }
-  } as any
+  legacyHeaders: false
 });
 
 app.use('/api/', limiter);
@@ -214,7 +199,7 @@ app.get('/health', async (req: Request, res: Response) => {
     await prisma.$queryRaw`SELECT 1`;
 
     // Check Redis connection
-    await redis.ping();
+    await redis?.ping();
 
     res.status(200).json({
       status: 'OK',
@@ -277,7 +262,7 @@ async function gracefulShutdown(signal: string) {
         logger.info('Database connection closed');
 
         // Close Redis connection
-        redis.disconnect();
+        redis?.disconnect();
         logger.info('Redis connection closed');
 
         process.exit(0);

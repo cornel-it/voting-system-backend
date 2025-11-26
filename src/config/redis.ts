@@ -1,14 +1,29 @@
 import Redis from 'ioredis';
 import { logger } from '../utils/logger';
 
+// Check if Redis is enabled (defaults to false to avoid connection issues)
+const REDIS_ENABLED = process.env.REDIS_ENABLED === 'true';
+
+if (!REDIS_ENABLED) {
+  logger.info('Redis is DISABLED. All Redis operations will be no-ops.');
+}
+
 class RedisClient {
-  private static instance: Redis;
-  private static subscriber: Redis;
-  private static publisher: Redis;
+  private static instance: Redis | null = null;
+  private static subscriber: Redis | null = null;
+  private static publisher: Redis | null = null;
 
   private constructor() {}
 
-  public static getInstance(): Redis {
+  public static isDisabled(): boolean {
+    return !REDIS_ENABLED;
+  }
+
+  public static getInstance(): Redis | null {
+    if (!REDIS_ENABLED) {
+      return null;
+    }
+
     if (!RedisClient.instance) {
       const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
       const redisPassword = process.env.REDIS_PASSWORD;
@@ -22,16 +37,13 @@ class RedisClient {
           return delay;
         },
         maxRetriesPerRequest: 3,
-        enableReadyCheck: true,
-        lazyConnect: false,
-        // Cloud Redis specific configurations
-        connectTimeout: 10000,
-        commandTimeout: 5000,
-        // TLS support for cloud providers
+        enableReadyCheck: false,
+        lazyConnect: true,
+        connectTimeout: 30000,
+        commandTimeout: 30000,
         tls: redisUrl.includes('rediss://') || (redisHost && redisHost.includes('redis-cloud.com')) ? {} : undefined,
       };
 
-      // Configure authentication
       if (redisPassword) {
         options.password = redisPassword;
       }
@@ -40,7 +52,6 @@ class RedisClient {
         options.username = redisUsername;
       }
 
-      // Use URL if provided, otherwise use host/port
       if (redisUrl && redisUrl !== 'redis://localhost:6379') {
         RedisClient.instance = new Redis(redisUrl, options);
       } else if (redisHost) {
@@ -69,7 +80,11 @@ class RedisClient {
     return RedisClient.instance;
   }
 
-  public static getSubscriber(): Redis {
+  public static getSubscriber(): Redis | null {
+    if (!REDIS_ENABLED) {
+      return null;
+    }
+
     if (!RedisClient.subscriber) {
       const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
       const redisPassword = process.env.REDIS_PASSWORD;
@@ -82,8 +97,9 @@ class RedisClient {
           const delay = Math.min(times * 50, 2000);
           return delay;
         },
-        connectTimeout: 10000,
-        commandTimeout: 5000,
+        lazyConnect: true,
+        connectTimeout: 30000,
+        commandTimeout: 30000,
         tls: redisUrl.includes('rediss://') || (redisHost && redisHost.includes('redis-cloud.com')) ? {} : undefined,
       };
 
@@ -119,7 +135,11 @@ class RedisClient {
     return RedisClient.subscriber;
   }
 
-  public static getPublisher(): Redis {
+  public static getPublisher(): Redis | null {
+    if (!REDIS_ENABLED) {
+      return null;
+    }
+
     if (!RedisClient.publisher) {
       const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
       const redisPassword = process.env.REDIS_PASSWORD;
@@ -132,8 +152,9 @@ class RedisClient {
           const delay = Math.min(times * 50, 2000);
           return delay;
         },
-        connectTimeout: 10000,
-        commandTimeout: 5000,
+        lazyConnect: true,
+        connectTimeout: 30000,
+        commandTimeout: 30000,
         tls: redisUrl.includes('rediss://') || (redisHost && redisHost.includes('redis-cloud.com')) ? {} : undefined,
       };
 
@@ -181,151 +202,115 @@ class RedisClient {
     }
   }
 
-  /**
-   * Cache utility methods
-   */
-  public static async setCache(
-    key: string,
-    value: any,
-    ttl: number = 3600
-  ): Promise<void> {
+  // All methods return no-op/defaults when Redis is disabled
+  public static async setCache(key: string, value: any, ttl: number = 3600): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const redis = RedisClient.getInstance();
-    await redis.setex(key, ttl, JSON.stringify(value));
+    if (redis) await redis.setex(key, ttl, JSON.stringify(value));
   }
 
   public static async getCache<T>(key: string): Promise<T | null> {
+    if (!REDIS_ENABLED) return null;
     const redis = RedisClient.getInstance();
-    const value = await redis.get(key);
+    if (!redis) return null;
+    const value = await redis?.get(key);
     return value ? JSON.parse(value) : null;
   }
 
   public static async deleteCache(pattern: string): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const redis = RedisClient.getInstance();
-    const keys = await redis.keys(pattern);
-    if (keys.length > 0) {
-      await redis.del(...keys);
-    }
+    if (!redis) return;
+    const keys = await redis?.keys(pattern) ?? [];
+    if (keys && keys.length > 0) await redis?.del(...keys);
   }
 
-  /**
-   * Session management
-   */
-  public static async createSession(
-    sessionId: string,
-    userId: string,
-    data: any,
-    ttl: number = 3600
-  ): Promise<void> {
+  public static async createSession(sessionId: string, userId: string, data: any, ttl: number = 3600): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const redis = RedisClient.getInstance();
-    await redis.setex(
-      `session:${sessionId}`,
-      ttl,
-      JSON.stringify({ userId, ...data })
-    );
+    if (redis) await redis.setex(`session:${sessionId}`, ttl, JSON.stringify({ userId, ...data }));
   }
 
   public static async getSession(sessionId: string): Promise<any | null> {
+    if (!REDIS_ENABLED) return null;
     const redis = RedisClient.getInstance();
-    const session = await redis.get(`session:${sessionId}`);
+    if (!redis) return null;
+    const session = await redis?.get(`session:${sessionId}`);
     return session ? JSON.parse(session) : null;
   }
 
   public static async deleteSession(sessionId: string): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const redis = RedisClient.getInstance();
-    await redis.del(`session:${sessionId}`);
+    if (redis) await redis.del(`session:${sessionId}`);
   }
 
-  /**
-   * Token blacklisting
-   */
-  public static async blacklistToken(
-    token: string,
-    ttl: number = 86400
-  ): Promise<void> {
+  public static async blacklistToken(token: string, ttl: number = 86400): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const redis = RedisClient.getInstance();
-    await redis.setex(`blacklist:${token}`, ttl, '1');
+    if (redis) await redis.setex(`blacklist:${token}`, ttl, '1');
   }
 
   public static async isTokenBlacklisted(token: string): Promise<boolean> {
+    if (!REDIS_ENABLED) return false;
     const redis = RedisClient.getInstance();
-    const result = await redis.get(`blacklist:${token}`);
+    if (!redis) return false;
+    const result = await redis?.get(`blacklist:${token}`);
     return result === '1';
   }
 
-  /**
-   * Rate limiting
-   */
-  public static async incrementRateLimit(
-    key: string,
-    window: number = 60
-  ): Promise<number> {
+  public static async incrementRateLimit(key: string, window: number = 60): Promise<number> {
+    if (!REDIS_ENABLED) return 0;
     const redis = RedisClient.getInstance();
-    const multi = redis.multi();
-    multi.incr(key);
-    multi.expire(key, window);
-    const results = await multi.exec();
+    if (!redis) return 0;
+    const multi = redis?.multi();
+    multi?.incr(key);
+    multi?.expire(key, window);
+    const results = await multi?.exec();
     return results ? results[0][1] as number : 0;
   }
 
-  /**
-   * Distributed locking
-   */
-  public static async acquireLock(
-    resource: string,
-    ttl: number = 10
-  ): Promise<boolean> {
+  public static async acquireLock(resource: string, ttl: number = 10): Promise<boolean> {
+    if (!REDIS_ENABLED) return true;
     const redis = RedisClient.getInstance();
+    if (!redis) return true;
     const lockKey = `lock:${resource}`;
     const lockValue = `${Date.now()}-${Math.random()}`;
-    
-    const result = await redis.set(
-      lockKey,
-      lockValue,
-      'EX',
-      ttl,
-      'NX'
-    );
-    
+    const result = await redis?.set(lockKey, lockValue, 'EX', ttl, 'NX');
     return result === 'OK';
   }
 
   public static async releaseLock(resource: string): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const redis = RedisClient.getInstance();
-    await redis.del(`lock:${resource}`);
+    if (redis) await redis.del(`lock:${resource}`);
   }
 
-  /**
-   * Queue management
-   */
-  public static async pushToQueue(
-    queueName: string,
-    data: any
-  ): Promise<void> {
+  public static async pushToQueue(queueName: string, data: any): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const redis = RedisClient.getInstance();
-    await redis.lpush(`queue:${queueName}`, JSON.stringify(data));
+    if (redis) await redis.lpush(`queue:${queueName}`, JSON.stringify(data));
   }
 
   public static async popFromQueue(queueName: string): Promise<any | null> {
+    if (!REDIS_ENABLED) return null;
     const redis = RedisClient.getInstance();
-    const data = await redis.rpop(`queue:${queueName}`);
+    if (!redis) return null;
+    const data = await redis?.rpop(`queue:${queueName}`);
     return data ? JSON.parse(data) : null;
   }
 
-  /**
-   * Pub/Sub helpers
-   */
   public static async publish(channel: string, message: any): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const publisher = RedisClient.getPublisher();
-    await publisher.publish(channel, JSON.stringify(message));
+    if (publisher) await publisher.publish(channel, JSON.stringify(message));
   }
 
-  public static async subscribe(
-    channel: string,
-    callback: (message: any) => void
-  ): Promise<void> {
+  public static async subscribe(channel: string, callback: (message: any) => void): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const subscriber = RedisClient.getSubscriber();
+    if (!subscriber) return;
     await subscriber.subscribe(channel);
-    
     subscriber.on('message', (receivedChannel, message) => {
       if (receivedChannel === channel) {
         try {
@@ -339,18 +324,20 @@ class RedisClient {
   }
 
   public static async unsubscribe(channel: string): Promise<void> {
+    if (!REDIS_ENABLED) return;
     const subscriber = RedisClient.getSubscriber();
-    await subscriber.unsubscribe(channel);
+    if (subscriber) await subscriber.unsubscribe(channel);
   }
 }
 
-// Export singleton instance
+// Export singleton instances (null when disabled)
 export const redis = RedisClient.getInstance();
 export const redisSubscriber = RedisClient.getSubscriber();
 export const redisPublisher = RedisClient.getPublisher();
 
 // Export utility functions
 export const {
+  isDisabled,
   setCache,
   getCache,
   deleteCache,

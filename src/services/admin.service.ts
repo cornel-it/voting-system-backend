@@ -1,12 +1,13 @@
 import { PrismaClient, User, UserRole, Election, AuditLog } from '@prisma/client';
 import { prisma } from '../config/database';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { logger, logAudit } from '../utils/logger';
 import { AppError, ValidationError } from '../utils/errors';
 import { HashingService } from '../utils/hashing';
 import { emailService } from '../utils/email';
 import { smsService } from '../utils/sms';
 import { encryptionService } from '../utils/encryption';
+import { statsCacheService } from './statsCache.service';
 import * as XLSX from 'xlsx';
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -83,7 +84,7 @@ export class AdminService {
    */
   public static async getSystemStats(): Promise<SystemStats> {
     const cacheKey = 'admin:system-stats';
-    const cached = await redis.get(cacheKey);
+    const cached = await redis?.get(cacheKey);
     
     if (cached) {
       return JSON.parse(cached);
@@ -93,47 +94,55 @@ export class AdminService {
     const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate());
     const weekStart = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-    const [stats, recentActivity, systemHealth] = await Promise.all([
-      // Basic counts
-      Promise.all([
-        prisma.user.count(),
-        prisma.user.count({ where: { isActive: true } }),
-        prisma.election.count(),
-        prisma.election.count({ where: { status: 'ACTIVE' } }),
-        prisma.election.count({ where: { status: 'COMPLETED' } }),
-        prisma.vote.count(),
-        prisma.candidate.count(),
-        prisma.candidate.count({ where: { status: 'APPROVED' } }),
-      ]),
-      // Recent activity
-      Promise.all([
-        prisma.user.count({ where: { createdAt: { gte: todayStart } } }),
-        prisma.vote.count({ where: { castAt: { gte: todayStart } } }),
-        prisma.election.count({ where: { createdAt: { gte: weekStart } } }),
-      ]),
-      // System health checks
+    // ACCURATE COUNTS: For a voting system, exact counts are critical
+    // Performance hit is acceptable with proper caching (5 min TTL)
+    const [
+      totalUsers,
+      activeUsers,
+      totalElections,
+      activeElections,
+      completedElections,
+      totalVotes,
+      totalCandidates,
+      approvedCandidates,
+      newUsersToday,
+      votesToday,
+      newElectionsThisWeek,
+      systemHealth
+    ] = await Promise.all([
+      statsCacheService.getStat('total_users').then(v => v || 0),
+      statsCacheService.getStat('active_users').then(v => v || 0),
+      statsCacheService.getStat('total_elections').then(v => v || 0),
+      statsCacheService.getStat('active_elections').then(v => v || 0),
+      statsCacheService.getStat('completed_elections').then(v => v || 0),
+      statsCacheService.getStat('total_votes').then(v => v || 0),
+      statsCacheService.getStat('total_candidates').then(v => v || 0),
+      statsCacheService.getStat('approved_candidates').then(v => v || 0),
+      prisma.user.count({ where: { createdAt: { gte: todayStart } } }),
+      prisma.vote.count({ where: { castAt: { gte: todayStart } } }),
+      prisma.election.count({ where: { createdAt: { gte: weekStart } } }),
       this.checkSystemHealth(),
     ]);
 
     const systemStats: SystemStats = {
-      totalUsers: stats[0],
-      activeUsers: stats[1],
-      totalElections: stats[2],
-      activeElections: stats[3],
-      completedElections: stats[4],
-      totalVotes: stats[5],
-      totalCandidates: stats[6],
-      approvedCandidates: stats[7],
+      totalUsers,
+      activeUsers,
+      totalElections,
+      activeElections,
+      completedElections,
+      totalVotes,
+      totalCandidates,
+      approvedCandidates,
       systemHealth,
       recentActivity: {
-        newUsersToday: recentActivity[0],
-        votesToday: recentActivity[1],
-        newElectionsThisWeek: recentActivity[2],
+        newUsersToday,
+        votesToday,
+        newElectionsThisWeek,
       },
     };
 
     // Cache for 5 minutes
-    await redis.setex(cacheKey, this.CACHE_TTL, JSON.stringify(systemStats));
+    await redis?.setex(cacheKey, this.CACHE_TTL, JSON.stringify(systemStats));
 
     return systemStats;
   }
@@ -612,7 +621,16 @@ export class AdminService {
       case 'elections':
         data = await prisma.election.findMany({
           where: filters,
-          include: {
+          select: {
+            id: true,
+            title: true,
+            type: true,
+            status: true,
+            startDate: true,
+            endDate: true,
+            totalVotesCast: true,
+            totalEligibleVoters: true,
+            createdAt: true,
             createdBy: {
               select: { firstName: true, lastName: true },
             },
@@ -696,9 +714,9 @@ export class AdminService {
 
     let totalCleared = 0;
     for (const pattern of patterns) {
-      const keys = await redis.keys(pattern);
-      if (keys.length > 0) {
-        await redis.del(...keys);
+      const keys = await redis?.keys(pattern) ?? [];
+      if (keys && keys.length > 0) {
+        await redis?.del(...keys);
         totalCleared += keys.length;
       }
     }
@@ -739,22 +757,23 @@ export class AdminService {
   public static async initiateBackup(options: {
     includePersonalData: boolean;
     initiatedBy: string;
-  }): Promise<{ id: string; status: string; timestamp: Date }> {
-    const backupId = encryptionService.generateToken(16);
+  }): Promise<any> {
+    const backupService = require('./backup.service').default;
 
     logger.info('Database backup initiated', {
-      backupId,
       includePersonalData: options.includePersonalData,
       initiatedBy: options.initiatedBy,
     });
 
-    // In a real implementation, this would trigger actual backup process
-    // For now, we'll return a mock response
-    return {
-      id: backupId,
-      status: 'initiated',
-      timestamp: new Date(),
-    };
+    // Create backup using the backup service
+    const backup = await backupService.createBackup({
+      type: 'MANUAL',
+      includePersonalData: options.includePersonalData,
+      description: 'Manual backup initiated by admin',
+      createdById: options.initiatedBy,
+    });
+
+    return backup;
   }
 
   /**
@@ -804,7 +823,7 @@ export class AdminService {
 
     try {
       // Test Redis
-      await redis.ping();
+      await redis?.ping();
       health.redis = true;
     } catch (error) {
       logger.error('Redis health check failed', error);

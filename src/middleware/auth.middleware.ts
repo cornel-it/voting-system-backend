@@ -4,7 +4,7 @@ import { Request, Response, NextFunction } from 'express';
 import * as jwt from 'jsonwebtoken';
 import { PrismaClient, UserRole } from '@prisma/client';
 import { AppError } from '../utils/errors';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 
 const prisma = new PrismaClient();
 
@@ -52,36 +52,60 @@ export const authenticate = async (
     }
 
     // Check if token is blacklisted
-    const isBlacklisted = await redis.get(`blacklist:${token}`);
-    if (isBlacklisted) {
-      throw new AppError('Token has been revoked', 401);
+    if (!isDisabled()) {
+        const isBlacklisted = await redis?.get(`blacklist:${token}`);
+        if (isBlacklisted) {
+          throw new AppError('Token has been revoked', 401);
+        }
+
+        // Check if session is valid
+        if (decoded.sessionId) {
+          const session = await redis?.get(`session:${decoded.sessionId}`);
+          if (!session) {
+            throw new AppError('Session has expired', 401);
+          }
+        }
+      }
+
+    // OPTIMIZED: Try to get user from cache first (5-minute cache)
+    const cacheKey = `user:auth:${decoded.userId}`;
+    let user: any = null;
+
+    try {
+      const cachedUser = await redis?.get(cacheKey);
+      if (cachedUser) {
+        user = JSON.parse(cachedUser);
+      }
+    } catch (err) {
+      // Cache miss or error, continue to DB fetch
     }
 
-    // Check if session is valid
-    if (decoded.sessionId) {
-      const session = await redis.get(`session:${decoded.sessionId}`);
-      if (!session) {
-        throw new AppError('Session has expired', 401);
-      }
-    }
-
-    // Get user from database
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-      select: {
-        id: true,
-        studentId: true,
-        email: true,
-        role: true,
-        permissions: true,
-        isActive: true,
-        isVerified: true,
-        twoFactorEnabled: true
-      }
-    });
-
+    // If not in cache, get from database and cache it
     if (!user) {
-      throw new AppError('User not found', 404);
+      user = await prisma.user.findUnique({
+        where: { id: decoded.userId },
+        select: {
+          id: true,
+          studentId: true,
+          email: true,
+          role: true,
+          permissions: true,
+          isActive: true,
+          isVerified: true,
+          twoFactorEnabled: true
+        }
+      });
+
+      if (!user) {
+        throw new AppError('User not found', 404);
+      }
+
+      // Cache user data for 5 minutes (300 seconds)
+      try {
+        await redis?.setex(cacheKey, 300, JSON.stringify(user));
+      } catch (err) {
+        // Cache write failure is not critical, continue
+      }
     }
 
     if (!user.isActive) {
@@ -158,7 +182,7 @@ export const checkPermission = (...permissions: string[]) => {
 };
 
 /**
- * Verify email is confirmed
+ * Verify email is confirmed (OPTIMIZED)
  */
 export const requireVerifiedEmail = async (
   req: AuthRequest,
@@ -170,10 +194,33 @@ export const requireVerifiedEmail = async (
       throw new AppError('Authentication required', 401);
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: req.user.id },
-      select: { isVerified: true, emailVerified: true }
-    });
+    // OPTIMIZED: Try cache first
+    const cacheKey = `user:auth:${req.user.id}`;
+    let user: any = null;
+
+    try {
+      const cachedUser = await redis?.get(cacheKey);
+      if (cachedUser) {
+        user = JSON.parse(cachedUser);
+      }
+    } catch (err) {
+      // Continue to DB fetch
+    }
+
+    if (!user) {
+      user = await prisma.user.findUnique({
+        where: { id: req.user.id },
+        select: { isVerified: true, emailVerified: true, isActive: true }
+      });
+
+      if (user) {
+        try {
+          await redis?.setex(cacheKey, 300, JSON.stringify(user));
+        } catch (err) {
+          // Non-critical
+        }
+      }
+    }
 
     if (!user?.isVerified || !user?.emailVerified) {
       throw new AppError('Please verify your email address', 403);
@@ -186,7 +233,7 @@ export const requireVerifiedEmail = async (
 };
 
 /**
- * Require two-factor authentication for sensitive operations
+ * Require two-factor authentication for sensitive operations (OPTIMIZED)
  */
 export const require2FA = async (
   req: AuthRequest,
@@ -198,10 +245,33 @@ export const require2FA = async (
       throw new AppError('Authentication required', 401);
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: req.user.id },
-      select: { twoFactorEnabled: true }
-    });
+    // OPTIMIZED: Try cache first
+    const cacheKey = `user:auth:${req.user.id}`;
+    let user: any = null;
+
+    try {
+      const cachedUser = await redis?.get(cacheKey);
+      if (cachedUser) {
+        user = JSON.parse(cachedUser);
+      }
+    } catch (err) {
+      // Continue to DB fetch
+    }
+
+    if (!user) {
+      user = await prisma.user.findUnique({
+        where: { id: req.user.id },
+        select: { twoFactorEnabled: true, isActive: true }
+      });
+
+      if (user) {
+        try {
+          await redis?.setex(cacheKey, 300, JSON.stringify(user));
+        } catch (err) {
+          // Non-critical
+        }
+      }
+    }
 
     // Check if 2FA is enabled for the user
     if (!user?.twoFactorEnabled) {
@@ -220,8 +290,8 @@ export const require2FA = async (
     }
 
     // Verify 2FA token from cache
-    const cachedToken = await redis.get(`2fa:${req.user.id}:${twoFactorToken}`);
-    
+    const cachedToken = await redis?.get(`2fa:${req.user.id}:${twoFactorToken}`);
+
     if (!cachedToken) {
       throw new AppError('Invalid or expired 2FA token', 403);
     }
@@ -255,7 +325,7 @@ export const optionalAuth = async (
       const decoded: any = jwt.verify(token, process.env.JWT_SECRET!);
 
       // Check if token is blacklisted
-      const isBlacklisted = await redis.get(`blacklist:${token}`);
+      const isBlacklisted = await redis?.get(`blacklist:${token}`);
       if (isBlacklisted) {
         return next();
       }
@@ -305,7 +375,7 @@ export const validateFingerprint = async (
       return next();
     }
 
-    const sessionData = await redis.get(`session:${req.user.sessionId}`);
+    const sessionData = await redis?.get(`session:${req.user.sessionId}`);
     if (!sessionData) {
       throw new AppError('Session expired', 401);
     }
@@ -315,7 +385,7 @@ export const validateFingerprint = async (
 
     if (session.fingerprint !== currentFingerprint) {
       // Session hijacking attempt detected
-      await redis.del(`session:${req.user.sessionId}`);
+      await redis?.del(`session:${req.user.sessionId}`);
       
       // Log security event
       await prisma.auditLog.create({
@@ -416,7 +486,7 @@ export const validateRefreshToken = async (
     }
 
     // Check if refresh token exists in database
-    const storedToken = await redis.get(`refresh:${decoded.userId}:${refreshToken}`);
+    const storedToken = await redis?.get(`refresh:${decoded.userId}:${refreshToken}`);
     if (!storedToken) {
       throw new AppError('Refresh token not found or has been revoked', 401);
     }
@@ -447,7 +517,7 @@ export const apiKeyAuth = async (
     }
 
     // Validate API key
-    const keyData = await redis.get(`apikey:${apiKey}`);
+    const keyData = await redis?.get(`apikey:${apiKey}`);
     if (!keyData) {
       throw new AppError('Invalid API key', 401);
     }
@@ -460,16 +530,16 @@ export const apiKeyAuth = async (
     }
 
     // Check rate limits
-    const limitKey = `ratelimit:apikey:${apiKey}`;
-    const requests = await redis.incr(limitKey);
-    
-    if (requests === 1) {
-      await redis.expire(limitKey, 3600); // 1 hour window
-    }
+   const limitKey = `ratelimit:apikey:${apiKey}`;
+  const requests = await redis?.incr(limitKey) ?? 0;
 
-    if (requests > parsedData.rateLimit) {
-      throw new AppError('API rate limit exceeded', 429);
-    }
+  if (requests === 1) {
+    await redis?.expire(limitKey, 3600); // 1 hour window
+  }
+
+  if (requests > 0 && requests > parsedData.rateLimit) {
+    throw new AppError('API rate limit exceeded', 429);
+  }
 
     // Attach API key info to request
     (req as any).apiKey = {

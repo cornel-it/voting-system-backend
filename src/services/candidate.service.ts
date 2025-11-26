@@ -1,6 +1,6 @@
 import { PrismaClient, Candidate, CandidateStatus, ElectionType } from '@prisma/client';
 import { prisma } from '../config/database';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { emailService } from '../utils/email';
 import { smsService } from '../utils/sms';
 import { logger, logAudit } from '../utils/logger';
@@ -89,7 +89,7 @@ export class CandidateService {
     candidateData: CreateCandidateData,
     submittedBy: string
   ): Promise<Candidate> {
-    return await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       // Validate election exists and is in registration period
       const election = await tx.election.findUnique({
         where: { id: candidateData.electionId },
@@ -184,30 +184,39 @@ export class CandidateService {
         },
       });
 
-      // Clear relevant caches
-      await this.clearCandidateCache(candidateData.electionId);
-
-      // Send confirmation email
-      await emailService.sendEmail({
-        to: candidateData.email,
-        subject: `Candidate Application Submitted - ${election.title}`,
-        template: 'candidate-application-received',
-        data: {
-          firstName: candidateData.firstName,
-          electionTitle: election.title,
-          positionName: position.name,
-          applicationId: candidate.id,
-        },
-      });
-
       logger.info('Candidate application created', {
         candidateId: candidate.id,
         electionId: candidateData.electionId,
         studentId: candidateData.studentId,
       });
 
-      return candidate;
+      return { candidate, election, position };
     });
+
+    // Clear relevant caches (outside transaction)
+    await this.clearCandidateCache(candidateData.electionId);
+
+    // Send confirmation email to candidate (outside transaction to prevent timeout)
+    emailService.sendEmail({
+      to: candidateData.email,
+      subject: `Candidate Application Submitted - ${result.election.title}`,
+      template: 'candidate-application-confirmation',
+      data: {
+        firstName: candidateData.firstName,
+        electionTitle: result.election.title,
+        positionName: result.position.name,
+        applicationId: result.candidate.id,
+      },
+    }).catch(error => {
+      logger.error('Failed to send candidate confirmation email', error);
+    });
+
+    // Notify admins about the new application
+    this.notifyAdminsOfNewApplication(result.candidate, result.election, result.position).catch(error => {
+      logger.error('Failed to notify admins of new candidate application', error);
+    });
+
+    return result.candidate;
   }
 
   /**
@@ -276,7 +285,7 @@ export class CandidateService {
 
       // Clear caches
       await this.clearCandidateCache(candidate.electionId);
-      await redis.del(`candidate:${candidateId}`);
+      await redis?.del(`candidate:${candidateId}`);
 
       logger.info('Candidate profile updated', {
         candidateId,
@@ -389,7 +398,7 @@ export class CandidateService {
       });
 
       // Clear cache
-      await redis.del(`candidate:${candidateId}`);
+      await redis?.del(`candidate:${candidateId}`);
       await this.clearCandidateCache(candidate.electionId);
 
       logger.info('Candidate photo uploaded', {
@@ -412,7 +421,7 @@ export class CandidateService {
     const cacheKey = `candidate:${candidateId}`;
 
     if (useCache) {
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
       if (cached) {
         return JSON.parse(cached);
       }
@@ -450,7 +459,7 @@ export class CandidateService {
     });
 
     if (candidate && useCache) {
-      await redis.setex(cacheKey, CandidateService.CACHE_TTL, JSON.stringify(candidate));
+      await redis?.setex(cacheKey, CandidateService.CACHE_TTL, JSON.stringify(candidate));
     }
 
     return candidate;
@@ -469,7 +478,7 @@ export class CandidateService {
     const cacheKey = `candidates:election:${electionId}:${JSON.stringify({ filters, page, limit })}`;
 
     if (useCache) {
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
       if (cached) {
         return JSON.parse(cached);
       }
@@ -534,7 +543,7 @@ export class CandidateService {
     };
 
     if (useCache) {
-      await redis.setex(cacheKey, CandidateService.CACHE_TTL, JSON.stringify(result));
+      await redis?.setex(cacheKey, CandidateService.CACHE_TTL, JSON.stringify(result));
     }
 
     return result;
@@ -710,7 +719,7 @@ export class CandidateService {
     const cacheKey = `candidate-stats:${electionId}`;
 
     if (useCache) {
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
       if (cached) {
         return JSON.parse(cached);
       }
@@ -772,7 +781,7 @@ export class CandidateService {
       .slice(0, 10);
 
     if (useCache) {
-      await redis.setex(cacheKey, CandidateService.CACHE_TTL, JSON.stringify(stats));
+      await redis?.setex(cacheKey, CandidateService.CACHE_TTL, JSON.stringify(stats));
     }
 
     return stats;
@@ -787,7 +796,7 @@ export class CandidateService {
     updatedBy: string,
     reason?: string
   ): Promise<Candidate> {
-    return await prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const candidate = await tx.candidate.findUnique({
         where: { id: candidateId },
         include: { election: true, position: true },
@@ -836,28 +845,6 @@ export class CandidateService {
         },
       });
 
-      // Clear caches
-      await this.clearCandidateCache(candidate.electionId);
-      await redis.del(`candidate:${candidateId}`);
-
-      // Send notification email
-      const emailTemplate = status === 'APPROVED' ? 'candidate-approved' :
-                          status === 'REJECTED' ? 'candidate-rejected' :
-                          'candidate-disqualified';
-
-      await emailService.sendEmail({
-        to: candidate.email,
-        subject: `Candidate Application ${status} - ${candidate.election?.title}`,
-        template: emailTemplate,
-        data: {
-          firstName: candidate.firstName,
-          electionTitle: candidate.election?.title,
-          positionName: candidate.position?.name,
-          reason: reason || '',
-          status,
-        },
-      });
-
       logger.info('Candidate status updated', {
         candidateId,
         oldStatus,
@@ -866,8 +853,34 @@ export class CandidateService {
         reason,
       });
 
-      return updatedCandidate;
+      return { updatedCandidate, candidate, oldStatus };
     });
+
+    // Clear caches (outside transaction)
+    await this.clearCandidateCache(result.candidate.electionId);
+    await redis?.del(`candidate:${candidateId}`);
+
+    // Send notification email (outside transaction to prevent timeout)
+    const emailTemplate = status === 'APPROVED' ? 'candidate-approved' :
+                        status === 'REJECTED' ? 'candidate-rejected' :
+                        'candidate-disqualified';
+
+    emailService.sendEmail({
+      to: result.candidate.email,
+      subject: `Candidate Application ${status} - ${result.candidate.election?.title}`,
+      template: emailTemplate,
+      data: {
+        firstName: result.candidate.firstName,
+        electionTitle: result.candidate.election?.title,
+        positionName: result.candidate.position?.name,
+        reason: reason || '',
+        status,
+      },
+    }).catch(error => {
+      logger.error('Failed to send candidate status update email', error);
+    });
+
+    return result.updatedCandidate;
   }
 
   /**
@@ -902,12 +915,48 @@ export class CandidateService {
    */
   private async clearCandidateCache(electionId: string): Promise<void> {
     const pattern = `candidates:election:${electionId}:*`;
-    const keys = await redis.keys(pattern);
-    if (keys.length > 0) {
-      await redis.del(...keys);
+    const keys = await redis?.keys(pattern) ?? [];
+    if (keys && keys.length > 0) {
+      await redis?.del(...keys);
     }
 
-    await redis.del(`candidate-stats:${electionId}`);
+    await redis?.del(`candidate-stats:${electionId}`);
+  }
+
+  /**
+   * Notify admins of new candidate application
+   */
+  private async notifyAdminsOfNewApplication(
+    candidate: any,
+    election: any,
+    position: any
+  ): Promise<void> {
+    try {
+      const admins = await prisma.user.findMany({
+        where: {
+          role: { in: ['ADMIN', 'SUPER_ADMIN', 'MODERATOR'] },
+          isActive: true,
+        },
+        select: { email: true, firstName: true },
+      });
+
+      if (admins.length > 0) {
+        await emailService.sendEmail({
+          to: admins.map(a => a.email),
+          subject: `New Candidate Application - ${election.title}`,
+          template: 'candidate-application-received',
+          data: {
+            candidateName: `${candidate.firstName} ${candidate.lastName}`,
+            studentId: candidate.studentId,
+            electionTitle: election.title,
+            position: position.name,
+            actionUrl: `${process.env.FRONTEND_URL}/admin/candidates/${candidate.id}/review`,
+          },
+        });
+      }
+    } catch (error) {
+      logger.error('Failed to notify admins of new candidate application', error);
+    }
   }
 
   /**

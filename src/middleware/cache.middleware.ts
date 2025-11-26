@@ -1,7 +1,7 @@
 // backend/src/middleware/cache.middleware.ts
 
 import { Request, Response, NextFunction } from 'express';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { AuthRequest } from './auth.middleware';
 import crypto from 'crypto';
 
@@ -60,6 +60,11 @@ export const cacheMiddleware = (options: Partial<CacheOptions> = {}) => {
   const opts = { ...defaultCacheOptions, ...options };
 
   return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    // Skip if Redis is disabled
+    if (isDisabled() || !redis) {
+      return next();
+    }
+
     try {
       // Skip cache if function returns true
       if (opts.skipCache && opts.skipCache(req)) {
@@ -74,7 +79,7 @@ export const cacheMiddleware = (options: Partial<CacheOptions> = {}) => {
       const cacheKey = generateCacheKey(req, opts);
 
       // Try to get from cache
-      const cachedData = await redis.get(cacheKey);
+      const cachedData = await redis?.get(cacheKey);
 
       if (cachedData) {
         const parsed = JSON.parse(cachedData);
@@ -97,10 +102,12 @@ export const cacheMiddleware = (options: Partial<CacheOptions> = {}) => {
             timestamp: new Date().toISOString()
           };
 
-          // Cache asynchronously
-          redis.setex(cacheKey, opts.ttl, JSON.stringify(dataToCache)).catch(error => {
-            console.error('Cache set error:', error);
-          });
+          // Cache asynchronously (with null check)
+          if (redis) {
+            redis?.setex(cacheKey, opts.ttl, JSON.stringify(dataToCache)).catch(error => {
+              console.error('Cache set error:', error);
+            });
+          }
         }
 
         // Set cache miss header
@@ -164,6 +171,11 @@ export const publicDataCache = cacheMiddleware({
 // Cache invalidation middleware
 export const invalidateCache = (patterns: string[]) => {
   return async (req: Request, res: Response, next: NextFunction) => {
+    // Skip if Redis is disabled
+    if (isDisabled() || !redis) {
+      return next();
+    }
+
     // Store original res.json to invalidate after successful operations
     const originalJson = res.json;
     res.json = function(body: any) {
@@ -186,10 +198,12 @@ export const invalidateCache = (patterns: string[]) => {
 
 // Invalidate cache by pattern
 const invalidateCachePattern = async (pattern: string): Promise<void> => {
+  if (isDisabled() || !redis) return;
+
   try {
-    const keys = await redis.keys(`*${pattern}*`);
-    if (keys.length > 0) {
-      await redis.del(...keys);
+    const keys = await redis?.keys(`*${pattern}*`) ?? [];
+    if (keys && keys.length > 0) {
+      await redis?.del(...keys);
     }
   } catch (error) {
     console.error(`Failed to invalidate cache pattern ${pattern}:`, error);
@@ -201,6 +215,11 @@ export const taggedCache = (tags: string[], options: Partial<CacheOptions> = {})
   const opts = { ...defaultCacheOptions, ...options };
 
   return async (req: AuthRequest, res: Response, next: NextFunction) => {
+    // Skip if Redis is disabled
+    if (isDisabled() || !redis) {
+      return next();
+    }
+
     try {
       if (req.method !== 'GET') {
         return next();
@@ -210,12 +229,12 @@ export const taggedCache = (tags: string[], options: Partial<CacheOptions> = {})
 
       // Store cache-to-tag mapping
       for (const tag of tags) {
-        await redis.sadd(`tag:${tag}`, cacheKey);
-        await redis.expire(`tag:${tag}`, opts.ttl + 300); // Expire tag set 5 minutes after cache
+        await redis?.sadd(`tag:${tag}`, cacheKey);
+        await redis?.expire(`tag:${tag}`, opts.ttl + 300); // Expire tag set 5 minutes after cache
       }
 
       // Check cache
-      const cachedData = await redis.get(cacheKey);
+      const cachedData = await redis?.get(cacheKey);
 
       if (cachedData) {
         const parsed = JSON.parse(cachedData);
@@ -234,9 +253,11 @@ export const taggedCache = (tags: string[], options: Partial<CacheOptions> = {})
             timestamp: new Date().toISOString()
           };
 
-          redis.setex(cacheKey, opts.ttl, JSON.stringify(dataToCache)).catch(error => {
-            console.error('Tagged cache set error:', error);
-          });
+          if (redis) {
+            redis?.setex(cacheKey, opts.ttl, JSON.stringify(dataToCache)).catch(error => {
+              console.error('Tagged cache set error:', error);
+            });
+          }
         }
 
         res.setHeader('X-Cache', 'MISS');
@@ -254,11 +275,13 @@ export const taggedCache = (tags: string[], options: Partial<CacheOptions> = {})
 
 // Invalidate by tag
 export const invalidateByTag = async (tag: string): Promise<void> => {
+  if (isDisabled() || !redis) return;
+
   try {
-    const cacheKeys = await redis.smembers(`tag:${tag}`);
-    if (cacheKeys.length > 0) {
-      await redis.del(...cacheKeys);
-      await redis.del(`tag:${tag}`);
+    const cacheKeys = await redis?.smembers(`tag:${tag}`) ?? [];
+    if (cacheKeys && cacheKeys.length > 0) {
+      await redis?.del(...cacheKeys);
+      await redis?.del(`tag:${tag}`);
     }
   } catch (error) {
     console.error(`Failed to invalidate tag ${tag}:`, error);
@@ -268,6 +291,11 @@ export const invalidateByTag = async (tag: string): Promise<void> => {
 // Cache warming middleware
 export const cacheWarmup = (routes: string[]) => {
   return async (req: Request, res: Response, next: NextFunction) => {
+    // Skip if Redis is disabled
+    if (isDisabled() || !redis) {
+      return next();
+    }
+
     // Warm up cache in background
     setImmediate(async () => {
       for (const route of routes) {
@@ -310,12 +338,18 @@ export const etagMiddleware = (req: Request, res: Response, next: NextFunction) 
 
 // Cache statistics middleware
 export const cacheStats = async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const info = await redis.info('memory');
-    const keyspace = await redis.info('keyspace');
+  // Skip if Redis is disabled
+  if (isDisabled() || !redis) {
+    res.setHeader('X-Cache-Status', 'DISABLED');
+    return next();
+  }
 
-    res.setHeader('X-Cache-Memory', info.split('\n').find(line => line.startsWith('used_memory_human'))?.split(':')[1]?.trim() || 'unknown');
-    res.setHeader('X-Cache-Keys', keyspace.split('\n').find(line => line.startsWith('db0'))?.split('keys=')[1]?.split(',')[0] || '0');
+  try {
+    const info = await redis?.info('memory');
+    const keyspace = await redis?.info('keyspace');
+
+    res.setHeader('X-Cache-Memory', info?.split('\n').find(line => line.startsWith('used_memory_human'))?.split(':')[1]?.trim() || 'unknown');
+    res.setHeader('X-Cache-Keys', keyspace?.split('\n').find(line => line.startsWith('db0'))?.split('keys=')[1]?.split(',')[0] || '0');
 
     next();
   } catch (error) {
@@ -337,9 +371,14 @@ export const conditionalCache = (condition: (req: AuthRequest) => boolean, optio
 // Cache prefetch middleware
 export const cachePrefetch = (keys: string[]) => {
   return async (req: Request, res: Response, next: NextFunction) => {
+    // Skip if Redis is disabled
+    if (isDisabled() || !redis) {
+      return next();
+    }
+
     try {
       // Prefetch related cache keys
-      const prefetchPromises = keys.map(key => redis.get(key));
+      const prefetchPromises = keys.map(key => redis?.get(key));
       await Promise.all(prefetchPromises);
 
       next();

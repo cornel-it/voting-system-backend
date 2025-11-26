@@ -13,39 +13,54 @@ class Database {
   public static getInstance(): PrismaClient {
     if (!Database.instance) {
       Database.instance = new PrismaClient({
-        log: process.env.NODE_ENV === 'development' 
-          ? ['query', 'info', 'warn', 'error']
+        log: process.env.NODE_ENV === 'development'
+          ? [
+              { level: 'warn', emit: 'event' },
+              { level: 'error', emit: 'event' },
+              { level: 'query', emit: 'event' },
+            ]
           : ['error'],
         errorFormat: 'minimal',
       });
 
-      // Add middleware for soft deletes if needed
-      Database.instance.$use(async (params, next) => {
-        // Log slow queries in development
-        if (process.env.NODE_ENV === 'development') {
-          const before = Date.now();
-          const result = await next(params);
-          const after = Date.now();
-          
-          if (after - before > 100) {
-            logger.warn(`Slow query: ${params.model}.${params.action} took ${after - before}ms`);
+      // Log query events in development
+      if (process.env.NODE_ENV === 'development') {
+        (Database.instance as any).$on('query', (e: any) => {
+          if (e.duration > 100) {
+            logger.warn(`Slow query detected: ${e.duration}ms`, {
+              query: e.query,
+              params: e.params,
+              target: e.target,
+            });
           }
-          
-          return result;
+        });
+      }
+
+      // Add middleware for performance monitoring
+      Database.instance.$use(async (params, next) => {
+        const before = Date.now();
+        const result = await next(params);
+        const after = Date.now();
+        const duration = after - before;
+
+        // Log slow queries (threshold: 200ms for production, 100ms for development)
+        const threshold = process.env.NODE_ENV === 'production' ? 200 : 100;
+        if (duration > threshold) {
+          const modelName = params.model || 'RawQuery';
+          const actionName = params.action || 'execute';
+          const argsString = params.args ? JSON.stringify(params.args) : '';
+          logger.warn(`Slow query: ${modelName}.${actionName} took ${duration}ms`, {
+            model: modelName,
+            action: actionName,
+            args: argsString && argsString.length > 0 ? argsString.substring(0, 200) : 'N/A',
+          });
         }
-        
-        return next(params);
+
+        return result;
       });
 
-      // Handle connection events
-      Database.instance.$connect()
-        .then(() => {
-          logger.info('Database connected successfully');
-        })
-        .catch((error) => {
-          logger.error('Failed to connect to database:', error);
-          process.exit(1);
-        });
+      // Handle connection events - removed auto-connect to prevent unhandled promises
+      // Connection is now handled explicitly in server.ts
 
       // Graceful shutdown
       process.on('SIGINT', async () => {

@@ -99,7 +99,7 @@ router.post(
 router.get(
   '/:id/stats',
   authenticate,
-  authorize('ADMIN', 'SUPER_ADMIN'),
+  authorize('ADMIN', 'SUPER_ADMIN', 'MODERATOR', 'VOTER'), // Allow voters to see basic election stats
   electionController.getElectionStats.bind(electionController)
 );
 

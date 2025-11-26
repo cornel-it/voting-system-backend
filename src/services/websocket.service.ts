@@ -3,7 +3,7 @@
 import { Server as HttpServer } from 'http';
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import { logger } from '../utils/logger';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { UserRole } from '@prisma/client';
 import { prisma } from '../config/database';
 
@@ -144,7 +144,7 @@ export class WebSocketService {
       }
 
       // Check Redis for cached session first
-      const cachedSession = await redis.get(`session:${cleanToken}`);
+      const cachedSession = await redis?.get(`session:${cleanToken}`);
       if (cachedSession) {
         const session = JSON.parse(cachedSession);
         return { id: session.userId, role: session.role };
@@ -167,7 +167,7 @@ export class WebSocketService {
       }
 
       // Cache the session for 1 hour
-      await redis.setex(`session:${cleanToken}`, 3600, JSON.stringify({
+      await redis?.setex(`session:${cleanToken}`, 3600, JSON.stringify({
         userId: user.id,
         role: user.role,
         isVerified: user.isVerified,
@@ -331,7 +331,7 @@ export class WebSocketService {
 
       let redisStatus = 'connected';
       try {
-        await redis.ping();
+        await redis?.ping();
       } catch {
         redisStatus = 'disconnected';
       }

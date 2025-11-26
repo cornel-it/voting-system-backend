@@ -330,7 +330,7 @@ export class VoteController {
       // Log vote tallying
       await AuditService.logAction({
         action: 'VOTES_TALLIED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId,
         entityType: 'Election',
@@ -734,7 +734,7 @@ export class VoteController {
       // Log export action
       await AuditService.logAction({
         action: 'VOTING_DATA_EXPORTED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId,
         entityType: 'Election',

@@ -40,9 +40,17 @@ process.on('uncaughtException', (error: Error) => {
 });
 
 // Handle unhandled promise rejections
-process.on('unhandledRejection', (reason: any) => {
+process.on('unhandledRejection', (reason: any, promise: Promise<any>) => {
+  console.error('UNHANDLED REJECTION DETAILS:');
+  console.error('Reason:', reason);
+  console.error('Promise:', promise);
+  console.error('Stack:', reason?.stack || 'No stack trace');
+
   logger.error('UNHANDLED REJECTION! Shutting down...', {
-    reason: reason
+    reason: reason,
+    message: reason?.message || String(reason),
+    stack: reason?.stack,
+    type: typeof reason
   });
   server.close(() => {
     process.exit(1);
@@ -67,8 +75,24 @@ async function connectDatabase() {
 // Redis connection test
 async function connectRedis() {
   try {
-    await redis.ping();
-    logger.info('Redis connected successfully');
+    // Check if Redis is already connected
+    if (redis?.status === 'ready') {
+      logger.info('Redis already connected');
+    } else if (redis?.status === 'connecting') {
+      logger.info('Redis is connecting, waiting...');
+      // Wait for connection to complete
+      await new Promise((resolve, reject) => {
+        redis?.once('ready', resolve);
+        redis?.once('error', reject);
+      });
+    } else {
+      // Connect to Redis since lazyConnect is enabled
+      await redis?.connect();
+    }
+
+    // Test with a ping command
+    const pingResult = await redis?.ping();
+    logger.info(`Redis connected successfully - Ping: ${pingResult}`);
   } catch (error) {
     logger.error('Redis connection failed:', error);
     throw error;
@@ -171,7 +195,7 @@ const gracefulShutdown = async (signal: string) => {
       logger.info('Database disconnected');
 
       // Disconnect from Redis
-      redis.disconnect();
+      redis?.disconnect();
       logger.info('Redis disconnected');
 
       logger.info('Graceful shutdown completed');

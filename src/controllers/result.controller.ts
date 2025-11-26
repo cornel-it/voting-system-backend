@@ -44,7 +44,7 @@ export class ResultController {
 
       await AuditService.logAction({
         action: 'ELECTION_RESULTS_CALCULATED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: calculatedBy,
         electionId,
@@ -217,7 +217,7 @@ export class ResultController {
 
       await AuditService.logAction({
         action: 'ELECTION_RESULTS_EXPORTED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: exportedBy,
         electionId,
@@ -355,7 +355,7 @@ export class ResultController {
 
       await AuditService.logAction({
         action: 'RESULTS_INTEGRITY_VERIFIED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: verifiedBy,
         electionId,
@@ -457,7 +457,7 @@ export class ResultController {
 
       await AuditService.logAction({
         action: 'RESULTS_CERTIFICATE_GENERATED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: generatedBy,
         electionId,

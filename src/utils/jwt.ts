@@ -67,13 +67,14 @@ export class JWTService {
   public static async generateTokenPair(
     user: Pick<User, 'id' | 'email' | 'role'>,
     ipAddress?: string,
-    userAgent?: string
+    userAgent?: string,
+    sessionId?: string
   ): Promise<TokenPair> {
     const payload: JWTPayload = {
       userId: user.id,
       email: user.email,
       role: user.role,
-      sessionId: crypto.randomUUID(),
+      sessionId: sessionId || crypto.randomUUID(),
     };
 
     const accessToken = this.generateAccessToken(payload);
@@ -123,7 +124,12 @@ export class JWTService {
     try {
       const refreshToken = await prisma.refreshToken.findUnique({
         where: { token },
-        include: { user: true },
+        select: {
+          id: true,
+          userId: true,
+          expiresAt: true,
+          revokedAt: true,
+        },
       });
 
       if (!refreshToken) {

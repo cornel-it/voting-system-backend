@@ -1,6 +1,6 @@
 import { PrismaClient, Election, ElectionStatus, ElectionType, UserRole } from '@prisma/client';
 import { prisma } from '../config/database';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { logger } from '../utils/logger';
 import { AppError } from '../utils/errors';
 import { encryptionService } from '../utils/encryption';
@@ -238,7 +238,7 @@ export class ReportingService {
   ): Promise<Buffer | ElectionReport> {
     try {
       const cacheKey = `election-report:${electionId}:${format}`;
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
 
       if (cached && format === 'json') {
         return JSON.parse(cached);
@@ -286,7 +286,7 @@ export class ReportingService {
       const reportData = await this.buildElectionReportData(election);
 
       if (format === 'json') {
-        await redis.setex(cacheKey, ReportingService.CACHE_TTL, JSON.stringify(reportData));
+        await redis?.setex(cacheKey, ReportingService.CACHE_TTL, JSON.stringify(reportData));
         return reportData;
       }
 
@@ -495,7 +495,7 @@ export class ReportingService {
     try {
       // Store report template
       const templateId = encryptionService.generateToken(12);
-      await redis.setex(
+      await redis?.setex(
         `report-template:${templateId}`,
         86400 * 7, // 7 days
         JSON.stringify(template)

@@ -116,8 +116,10 @@ export class ElectionController {
 
       // Check if election can be deleted
       const election = await electionService.getElectionById(id);
-      if (election.status === 'ACTIVE') {
-        throw new AppError('Cannot delete active election', 400);
+
+      // Only allow deleting DRAFT and SCHEDULED elections
+      if (!['DRAFT', 'SCHEDULED'].includes(election.status)) {
+        throw new AppError('Only draft and scheduled elections can be deleted', 400);
       }
 
       if (election.votes.length > 0) {
@@ -163,9 +165,9 @@ export class ElectionController {
       if (endDate) filters.endDate = new Date(endDate as string);
       if (search) filters.search = search as string;
 
-      // For non-admin users, only show eligible elections
+      // For voters, filter by eligibility
       if (userRole === 'VOTER' && userId) {
-        filters.createdById = userId; // This will be filtered in service by eligibility
+        filters.userId = userId; // Service will filter by voter eligibility
       }
 
       // Get elections
@@ -196,11 +198,17 @@ export class ElectionController {
 
       // Check if user is eligible to view
       if (userId && req.user?.role === 'VOTER') {
-        const eligibleElections = await electionService.getUserEligibleElections(userId);
-        const isEligible = eligibleElections.some(e => e.id === id);
+        // Check if election is open to all voters (no restrictions)
+        const isOpenToAll = this.isElectionOpenToAll(election);
 
-        if (!isEligible && election.status !== 'COMPLETED') {
-          throw new AppError('You are not eligible for this election', 403);
+        if (!isOpenToAll && election.status !== 'COMPLETED') {
+          // Only check detailed eligibility if election has restrictions
+          const eligibleElections = await electionService.getUserEligibleElections(userId);
+          const isEligible = eligibleElections.some(e => e.id === id);
+
+          if (!isEligible) {
+            throw new AppError('You are not eligible for this election', 403);
+          }
         }
       }
 
@@ -211,6 +219,23 @@ export class ElectionController {
     } catch (error) {
       next(error);
     }
+  }
+
+  /**
+   * Check if election is open to all voters (no eligibility restrictions)
+   */
+  private isElectionOpenToAll(election: any): boolean {
+    const hasNoFacultyRestrictions = !election.eligibleFaculties || election.eligibleFaculties.length === 0;
+    const hasNoDepartmentRestrictions = !election.eligibleDepartments || election.eligibleDepartments.length === 0;
+    const hasNoCourseRestrictions = !election.eligibleCourses || election.eligibleCourses.length === 0;
+    const hasNoYearRestrictions = !election.eligibleYears || election.eligibleYears.length === 0;
+    const hasNoAgeRestrictions = !election.minVoterAge && !election.maxVoterAge;
+
+    return hasNoFacultyRestrictions &&
+           hasNoDepartmentRestrictions &&
+           hasNoCourseRestrictions &&
+           hasNoYearRestrictions &&
+           hasNoAgeRestrictions;
   }
 
   /**

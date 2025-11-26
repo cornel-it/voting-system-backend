@@ -2,15 +2,23 @@
 
 import rateLimit from 'express-rate-limit';
 import RedisStore from 'rate-limit-redis';
-import { redis } from '../config/redis';
-import { AppError } from '../utils/errors';
+import { redis, isDisabled } from '../config/redis';
+
+// Helper to create store - uses Redis if available, otherwise memory
+const createStore = () => {
+  if (isDisabled() || !redis) {
+    // Use default memory store when Redis is disabled
+    return undefined;
+  }
+  return new RedisStore({
+    // @ts-expect-error - Redis typing issue with spread args
+    sendCommand: (...args: string[]) => redis?.call(...args),
+  });
+};
 
 // General API rate limiting
 export const generalRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100, // limit each IP to 100 requests per windowMs
   message: {
@@ -22,16 +30,13 @@ export const generalRateLimit = rateLimit({
   legacyHeaders: false,
   keyGenerator: (req) => {
     // Use IP address for unauthenticated requests, user ID for authenticated
-    return (req as any).user?.id || req.ip;
+    return (req as any).user?.id || req.ip || 'unknown';
   }
 });
 
 // Authentication rate limiting (stricter for login attempts)
 export const authRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5, // limit each IP to 5 login attempts per windowMs
   message: {
@@ -45,10 +50,7 @@ export const authRateLimit = rateLimit({
 
 // Registration rate limiting
 export const registrationRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 3, // limit each IP to 3 registration attempts per hour
   message: {
@@ -61,10 +63,7 @@ export const registrationRateLimit = rateLimit({
 
 // Password reset rate limiting
 export const passwordResetRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 3, // limit each IP to 3 password reset attempts per hour
   message: {
@@ -77,10 +76,7 @@ export const passwordResetRateLimit = rateLimit({
 
 // Voting rate limiting (prevent vote spamming)
 export const votingRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 5 * 60 * 1000, // 5 minutes
   max: 10, // limit each user to 10 voting actions per 5 minutes
   message: {
@@ -93,10 +89,7 @@ export const votingRateLimit = rateLimit({
 
 // Two-factor authentication rate limiting
 export const twoFactorRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10, // limit each user to 10 2FA attempts per 15 minutes
   message: {
@@ -109,10 +102,7 @@ export const twoFactorRateLimit = rateLimit({
 
 // File upload rate limiting
 export const uploadRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 20, // limit each user to 20 file uploads per hour
   message: {
@@ -125,10 +115,7 @@ export const uploadRateLimit = rateLimit({
 
 // Admin actions rate limiting
 export const adminRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 60 * 1000, // 1 minute
   max: 50, // limit admin users to 50 actions per minute
   message: {
@@ -141,10 +128,7 @@ export const adminRateLimit = rateLimit({
 
 // Email sending rate limiting
 export const emailRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 5, // limit each user to 5 emails per hour
   message: {
@@ -157,10 +141,7 @@ export const emailRateLimit = rateLimit({
 
 // Search rate limiting
 export const searchRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 60 * 1000, // 1 minute
   max: 30, // limit each user to 30 searches per minute
   message: {
@@ -173,10 +154,7 @@ export const searchRateLimit = rateLimit({
 
 // Bulk operations rate limiting
 export const bulkRateLimit = rateLimit({
-  store: new RedisStore({
-    // @ts-expect-error - Redis typing issue with spread args
-    sendCommand: (...args: string[]) => redis.call(...args),
-  }),
+  store: createStore(),
   windowMs: 60 * 60 * 1000, // 1 hour
   max: 5, // limit each user to 5 bulk operations per hour
   message: {
@@ -194,10 +172,7 @@ export const createDynamicRateLimit = (config: {
   const defaultConfig = config.DEFAULT || { windowMs: 15 * 60 * 1000, max: 100 };
 
   return rateLimit({
-    store: new RedisStore({
-      // @ts-expect-error - Redis typing issue with spread args
-      sendCommand: (...args: string[]) => redis.call(...args),
-    }),
+    store: createStore(),
     windowMs: defaultConfig.windowMs,
     max: (req) => {
       const userRole = (req as any).user?.role || 'GUEST';
@@ -218,19 +193,24 @@ export const createSlidingWindowRateLimit = (
   keyPrefix: string = 'sliding'
 ) => {
   return async (req: any, res: any, next: any) => {
+    // Skip Redis-based rate limiting if Redis is disabled
+    if (isDisabled() || !redis) {
+      return next();
+    }
+
     try {
       const key = `${keyPrefix}:${req.user?.id || req.ip}`;
       const now = Date.now();
       const windowStart = now - windowMs;
 
       // Remove old entries and add current request
-      const pipeline = redis.pipeline();
-      pipeline.zremrangebyscore(key, 0, windowStart);
-      pipeline.zadd(key, now, now.toString());
-      pipeline.zcount(key, windowStart, now);
-      pipeline.expire(key, Math.ceil(windowMs / 1000));
+      const pipeline = redis?.pipeline();
+      pipeline?.zremrangebyscore(key, 0, windowStart);
+      pipeline?.zadd(key, now, now.toString());
+      pipeline?.zcount(key, windowStart, now);
+      pipeline?.expire(key, Math.ceil(windowMs / 1000));
 
-      const results = await pipeline.exec();
+      const results = await pipeline?.exec();
       const requestCount = results?.[2]?.[1] as number;
 
       if (requestCount > maxRequests) {
@@ -259,6 +239,11 @@ export const createBurstRateLimit = (
   keyPrefix: string = 'burst'
 ) => {
   return async (req: any, res: any, next: any) => {
+    // Skip Redis-based rate limiting if Redis is disabled
+    if (isDisabled() || !redis) {
+      return next();
+    }
+
     try {
       const key = `${keyPrefix}:${req.user?.id || req.ip}`;
       const now = Date.now();
@@ -271,21 +256,21 @@ export const createBurstRateLimit = (
       const longKey = `${key}:long`;
       const longWindowStart = now - longWindowMs;
 
-      const pipeline = redis.pipeline();
+      const pipeline = redis?.pipeline();
 
       // Short window operations
-      pipeline.zremrangebyscore(shortKey, 0, shortWindowStart);
-      pipeline.zadd(shortKey, now, now.toString());
-      pipeline.zcount(shortKey, shortWindowStart, now);
-      pipeline.expire(shortKey, Math.ceil(shortWindowMs / 1000));
+      pipeline?.zremrangebyscore(shortKey, 0, shortWindowStart);
+      pipeline?.zadd(shortKey, now, now.toString());
+      pipeline?.zcount(shortKey, shortWindowStart, now);
+      pipeline?.expire(shortKey, Math.ceil(shortWindowMs / 1000));
 
       // Long window operations
-      pipeline.zremrangebyscore(longKey, 0, longWindowStart);
-      pipeline.zadd(longKey, now, now.toString());
-      pipeline.zcount(longKey, longWindowStart, now);
-      pipeline.expire(longKey, Math.ceil(longWindowMs / 1000));
+      pipeline?.zremrangebyscore(longKey, 0, longWindowStart);
+      pipeline?.zadd(longKey, now, now.toString());
+      pipeline?.zcount(longKey, longWindowStart, now);
+      pipeline?.expire(longKey, Math.ceil(longWindowMs / 1000));
 
-      const results = await pipeline.exec();
+      const results = await pipeline?.exec();
       const shortCount = results?.[2]?.[1] as number;
       const longCount = results?.[6]?.[1] as number;
 

@@ -76,7 +76,7 @@ export class AuditController {
       // Log audit access
       await AuditService.logAction({
         action: 'AUDIT_LOGS_ACCESSED',
-        category: 'AUDIT',
+        category: 'SYSTEM',
         severity: 'LOW',
         userId: req.user!.id,
         metadata: {
@@ -179,7 +179,7 @@ export class AuditController {
       // Log compliance report generation
       await AuditService.logAction({
         action: 'COMPLIANCE_REPORT_GENERATED',
-        category: 'AUDIT',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: req.user!.id,
         metadata: {
@@ -232,7 +232,7 @@ export class AuditController {
       // Log analytics access
       await AuditService.logAction({
         action: 'AUDIT_ANALYTICS_ACCESSED',
-        category: 'AUDIT',
+        category: 'SYSTEM',
         severity: 'LOW',
         userId: req.user!.id,
         metadata: {
@@ -293,7 +293,7 @@ export class AuditController {
       // Log audit export
       await AuditService.logAction({
         action: 'AUDIT_LOGS_EXPORTED',
-        category: 'AUDIT',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: req.user!.id,
         metadata: {
@@ -381,7 +381,7 @@ export class AuditController {
       // Log integrity check
       await AuditService.logAction({
         action: 'AUDIT_INTEGRITY_CHECK',
-        category: 'AUDIT',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: req.user!.id,
         metadata: {
@@ -434,7 +434,7 @@ export class AuditController {
       // Log access to specific audit log
       await AuditService.logAction({
         action: 'AUDIT_LOG_ACCESSED',
-        category: 'AUDIT',
+        category: 'SYSTEM',
         severity: 'LOW',
         userId: req.user!.id,
         entityType: 'AuditLog',

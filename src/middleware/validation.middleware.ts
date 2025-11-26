@@ -35,7 +35,8 @@ export const authValidation = {
     body('studentId')
       .trim()
       .notEmpty().withMessage('Student ID is required')
-      .matches(/^[A-Z]{2,3}\/\d{5}\/\d{2}$/).withMessage('Invalid JKUAT student ID format'),
+      .isLength({ min: 12, max: 20 }).withMessage('Student ID must be between 12 and 20 characters')
+      .matches(/^[A-Z]{2,3}\d{2,3}-\d{4}\/\d{4}$/).withMessage('Invalid student ID format (e.g., ICT123-1234/2023)'),
     body('email')
       .trim()
       .notEmpty().withMessage('Email is required')
@@ -95,7 +96,7 @@ export const authValidation = {
     body('studentId')
       .trim()
       .notEmpty().withMessage('Student ID is required')
-      .matches(/^[A-Z]{2,3}\/\d{5}\/\d{2}$/).withMessage('Invalid student ID format'),
+      .matches(/^[A-Z]{2,3}\d{2,3}-\d{4}\/\d{4}$/).withMessage('Invalid student ID format (e.g., ICT123-1234/2023)'),
     body('password')
       .notEmpty().withMessage('Password is required'),
     body('twoFactorCode')
@@ -329,7 +330,7 @@ export const candidateValidation = {
     body('studentId')
       .trim()
       .notEmpty().withMessage('Student ID is required')
-      .matches(/^[A-Z]{2,3}\/\d{5}\/\d{2}$/).withMessage('Invalid student ID format'),
+      .matches(/^[A-Z]{2,3}\d{2,3}-\d{4}\/\d{4}$/).withMessage('Invalid student ID format (e.g., ICT123-1234/2023)'),
     body('manifesto')
       .trim()
       .notEmpty().withMessage('Manifesto is required')
