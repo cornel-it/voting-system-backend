@@ -1,6 +1,6 @@
 import { PrismaClient, Notification, NotificationType, NotificationPriority } from '@prisma/client';
 import { prisma } from '../config/database';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { emailService } from '../utils/email';
 import { smsService } from '../utils/sms';
 import { logger } from '../utils/logger';
@@ -97,7 +97,8 @@ export class NotificationService {
         {
           email: user.email,
           firstName: user.firstName,
-          lastName: user.lastName
+          lastName: user.lastName,
+          studentId: user.studentId
         },
         {
           title: candidate.election?.title || electionTitle,
@@ -331,9 +332,9 @@ export class NotificationService {
         throw new AppError('Candidate not found', 404);
       }
 
-      // Get user separately
+      // Get user separately - use studentId to find the user
       const user = await prisma.user.findUnique({
-        where: { id: candidate.id }
+        where: { id: candidate.studentId }
       });
 
       if (!user) {
@@ -882,7 +883,8 @@ export class NotificationService {
   public static async createNotification(
     notificationData: CreateNotificationData
   ): Promise<Notification> {
-    return await prisma.$transaction(async (tx) => {
+    // First, create the notification in a transaction
+    const { notification, user } = await prisma.$transaction(async (tx) => {
       // Verify user exists
       const user = await tx.user.findUnique({
         where: { id: notificationData.userId },
@@ -914,21 +916,32 @@ export class NotificationService {
         },
       });
 
-      // Send notifications through specified channels
-      await this.deliverNotification(notification, user);
-
-      // Cache for real-time updates
-      await this.cacheNotification(notification);
-
-      logger.info('Notification created', {
-        notificationId: notification.id,
-        userId: notificationData.userId,
-        type: notificationData.type,
-        channels: notificationData.channels,
-      });
-
-      return notification;
+      return { notification, user };
     });
+
+    // After transaction commits, deliver the notification through channels
+    // This is done outside the transaction so the record exists when we try to update it
+    try {
+      await this.deliverNotification(notification, user);
+    } catch (deliveryError) {
+      // Log delivery error but don't fail the notification creation
+      logger.warn('Failed to deliver notification', {
+        notificationId: notification.id,
+        error: deliveryError,
+      });
+    }
+
+    // Cache for real-time updates
+    await this.cacheNotification(notification);
+
+    logger.info('Notification created', {
+      notificationId: notification.id,
+      userId: notificationData.userId,
+      type: notificationData.type,
+      channels: notificationData.channels,
+    });
+
+    return notification;
   }
 
   /**
@@ -1346,7 +1359,7 @@ export class NotificationService {
     userId?: string
   ): Promise<NotificationStats> {
     const cacheKey = userId ? `notification-stats:${userId}` : 'notification-stats:global';
-    const cached = await redis.get(cacheKey);
+    const cached = await redis?.get(cacheKey);
 
     if (cached) {
       return JSON.parse(cached);
@@ -1412,7 +1425,7 @@ export class NotificationService {
     };
 
     // Cache for 5 minutes
-    await redis.setex(cacheKey, this.CACHE_TTL, JSON.stringify(stats));
+    await redis?.setex(cacheKey, this.CACHE_TTL, JSON.stringify(stats));
 
     return stats;
   }
@@ -1488,7 +1501,7 @@ export class NotificationService {
    */
   private static async cacheNotification(notification: Notification): Promise<void> {
     const cacheKey = `notification:${notification.userId}:${notification.id}`;
-    await redis.setex(cacheKey, 3600, JSON.stringify(notification)); // 1 hour
+    await redis?.setex(cacheKey, 3600, JSON.stringify(notification)); // 1 hour
 
     // Also update user's unread count cache
     await this.clearUserNotificationCache(notification.userId);
@@ -1505,9 +1518,9 @@ export class NotificationService {
     ];
 
     for (const pattern of patterns) {
-      const keys = await redis.keys(pattern);
-      if (keys.length > 0) {
-        await redis.del(...keys);
+      const keys = await redis?.keys(pattern) ?? [];
+      if (keys && keys.length > 0) {
+        await redis?.del(...keys);
       }
     }
   }

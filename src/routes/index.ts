@@ -8,12 +8,15 @@ import { logger } from '../utils/logger';
 import authRoutes from './auth.routes';
 import electionRoutes from './election.routes';
 import candidateRoutes from './candidate.routes';
+import candidatePreRegistrationRoutes from './candidatePreRegistration.routes';
+import adminInvitationRoutes from './adminInvitation.routes';
 import voteRoutes from './vote.routes';
 import resultRoutes from './result.routes';
 import voterRoutes from './voter.routes';
 import adminRoutes from './admin.routes';
 import auditRoutes from './audit.routes';
 import reportRoutes from './report.routes';
+import backupRoutes from './backup.routes';
 
 const router = Router();
 
@@ -28,12 +31,15 @@ router.get('/', (req, res) => {
       auth: '/api/auth',
       elections: '/api/elections',
       candidates: '/api/candidates',
+      candidateApplications: '/api/candidate-applications',
+      adminInvitations: '/api/admin-invitations',
       votes: '/api/votes',
       results: '/api/results',
       voters: '/api/voters',
       admin: '/api/admin',
       audit: '/api/audit',
-      reports: '/api/reports'
+      reports: '/api/reports',
+      backups: '/api/admin/backups'
     },
     documentation: '/api/docs',
     health: '/health'
@@ -68,6 +74,12 @@ router.use((req, res, next) => {
 // Authentication routes (public)
 router.use('/auth', authRoutes);
 
+// Candidate pre-registration routes (mixed public/protected)
+router.use('/candidate-applications', candidatePreRegistrationRoutes);
+
+// Admin invitation routes (mixed public/protected)
+router.use('/admin-invitations', adminInvitationRoutes);
+
 // Election routes (mixed public/protected)
 router.use('/elections', electionRoutes);
 
@@ -79,6 +91,7 @@ router.use('/candidates', authenticate, candidateRoutes);
 router.use('/votes', authenticate, voteRoutes);
 router.use('/voters', authenticate, voterRoutes);
 router.use('/admin', authenticate, adminRoutes);
+router.use('/admin/backups', authenticate, backupRoutes);
 router.use('/audit', authenticate, auditRoutes);
 router.use('/reports', authenticate, reportRoutes);
 
@@ -101,7 +114,7 @@ router.get('/stats', optionalAuth, async (req, res) => {
       uptime: process.uptime(),
       memory_usage: process.memoryUsage(),
       environment: process.env.NODE_ENV,
-      endpoints_count: 75, // Approximate - increased with audit and report routes
+      endpoints_count: 90, // Approximate - increased with candidate pre-registration and admin invitation routes
       last_updated: new Date().toISOString()
     };
 
@@ -128,10 +141,14 @@ router.all('*', (req, res) => {
       'GET /api/',
       'POST /api/auth/login',
       'POST /api/auth/register',
+      'POST /api/candidate-applications',
+      'POST /api/admin-invitations',
       'GET /api/elections',
       'GET /api/results/:electionId',
       'POST /api/votes/cast',
       'GET /api/admin/dashboard',
+      'GET /api/admin/backups',
+      'POST /api/admin/backups',
       'GET /api/audit/logs',
       'GET /api/reports/election/:electionId',
       'GET /api/reports/system',

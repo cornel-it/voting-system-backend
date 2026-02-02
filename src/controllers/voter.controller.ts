@@ -361,7 +361,7 @@ export class VoterController {
       // Log status update
       await AuditService.logAction({
         action: 'VOTER_STATUS_UPDATED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: adminId,
         metadata: {
@@ -496,7 +496,7 @@ export class VoterController {
       // Log import operation
       await AuditService.logAction({
         action: 'VOTERS_IMPORTED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: adminId,
         metadata: {
@@ -555,7 +555,7 @@ export class VoterController {
       // Log import operation
       await AuditService.logAction({
         action: 'VOTERS_BULK_IMPORTED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: adminId,
         metadata: {
@@ -617,7 +617,7 @@ export class VoterController {
       // Log export operation
       await AuditService.logAction({
         action: 'VOTERS_EXPORTED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: adminId,
         metadata: {
@@ -689,7 +689,7 @@ export class VoterController {
       // Log bulk operation
       await AuditService.logAction({
         action: 'BULK_VOTER_OPERATION',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: adminId,
         metadata: {
@@ -778,7 +778,7 @@ export class VoterController {
       // Log deletion
       await AuditService.logAction({
         action: 'VOTER_DELETED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'CRITICAL',
         userId: adminId,
         metadata: {
@@ -831,7 +831,7 @@ export class VoterController {
       // Log report generation
       await AuditService.logAction({
         action: 'ANALYTICS_REPORT_GENERATED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: adminId,
         metadata: {

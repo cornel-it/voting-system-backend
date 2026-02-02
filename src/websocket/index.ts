@@ -3,7 +3,7 @@
 import { Server as SocketIOServer, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { prisma } from '../config/database';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { logger } from '../utils/logger';
 import { AppError } from '../utils/errors';
 
@@ -357,16 +357,16 @@ export class WebSocketService {
     if (!socket.user) return;
 
     try {
-      const notifications = await redis.lrange(`notifications:${socket.user.id}`, 0, -1);
+      const notifications = await redis?.lrange(`notifications:${socket.user.id}`, 0, -1);
 
-      for (const notification of notifications) {
+      for (const notification of notifications ?? []) {
         const parsedNotification = JSON.parse(notification);
         socket.emit('notification', parsedNotification);
       }
 
       // Clear notifications after sending
-      if (notifications.length > 0) {
-        await redis.del(`notifications:${socket.user.id}`);
+      if (notifications && notifications.length > 0) {
+        await redis?.del(`notifications:${socket.user.id}`);
       }
     } catch (error) {
       logger.error('Error sending pending notifications:', error);
@@ -404,20 +404,32 @@ export class WebSocketService {
 
   private async sendAdminDashboardData(socket: AuthenticatedSocket) {
     try {
-      const [totalUsers, totalElections, totalVotes, activeElections] = await Promise.all([
-        prisma.user.count(),
-        prisma.election.count(),
-        prisma.vote.count(),
-        prisma.election.count({ where: { status: 'ACTIVE' } })
-      ]);
+      // Use cached system stats from admin service instead of direct queries
+      const cacheKey = 'admin:system-stats';
+      const cached = await redis?.get(cacheKey);
+
+      let stats;
+      if (cached) {
+        const systemStats = JSON.parse(cached);
+        stats = {
+          totalUsers: systemStats.totalUsers,
+          totalElections: systemStats.totalElections,
+          totalVotes: systemStats.totalVotes,
+          activeElections: systemStats.activeElections
+        };
+      } else {
+        // Fallback to direct query if cache miss (rare)
+        const [totalUsers, totalElections, totalVotes, activeElections] = await Promise.all([
+          prisma.user.count(),
+          prisma.election.count(),
+          prisma.vote.count(),
+          prisma.election.count({ where: { status: 'ACTIVE' } })
+        ]);
+        stats = { totalUsers, totalElections, totalVotes, activeElections };
+      }
 
       socket.emit('admin:dashboard_data', {
-        stats: {
-          totalUsers,
-          totalElections,
-          totalVotes,
-          activeElections
-        },
+        stats,
         connections: this.getConnectionStats(),
         timestamp: new Date().toISOString()
       });
@@ -428,7 +440,7 @@ export class WebSocketService {
 
   private async storeNotificationForUser(userId: string, notification: NotificationData) {
     try {
-      await redis.lpush(
+      await redis?.lpush(
         `notifications:${userId}`,
         JSON.stringify({
           ...notification,
@@ -437,10 +449,10 @@ export class WebSocketService {
       );
 
       // Keep only last 50 notifications
-      await redis.ltrim(`notifications:${userId}`, 0, 49);
+      await redis?.ltrim(`notifications:${userId}`, 0, 49);
 
       // Set expiry (7 days)
-      await redis.expire(`notifications:${userId}`, 7 * 24 * 60 * 60);
+      await redis?.expire(`notifications:${userId}`, 7 * 24 * 60 * 60);
     } catch (error) {
       logger.error('Error storing notification for user:', error);
     }

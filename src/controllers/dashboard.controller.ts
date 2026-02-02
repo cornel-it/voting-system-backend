@@ -194,7 +194,7 @@ export class DashboardController {
       // Log dashboard access
       await auditService.logAction({
         action: 'ADMIN_DASHBOARD_ACCESSED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId,
         metadata: {

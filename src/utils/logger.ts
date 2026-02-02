@@ -30,7 +30,7 @@ winston.addColors(colors);
 
 // Define log format
 const format = winston.format.combine(
-  winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss:ms' }),
+  winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss.SSS' }), // Fixed: ms -> SSS for milliseconds
   winston.format.errors({ stack: true }),
   winston.format.splat(),
   winston.format.json()
@@ -39,9 +39,50 @@ const format = winston.format.combine(
 // Define console format for development
 const consoleFormat = winston.format.combine(
   winston.format.colorize({ all: true }),
-  winston.format.printf(
-    (info) => `${info.timestamp} ${info.level}: ${info.message}${info.stack ? '\n' + info.stack : ''}`
-  )
+  winston.format.printf((info) => {
+    const { timestamp, level, message, type, ...meta } = info;
+
+    // Format timestamp to be more readable
+    // Extract just the time portion from the formatted timestamp (HH:mm:ss.SSS)
+    const time = timestamp ? (timestamp as string).split(' ')[1] || timestamp : new Date().toLocaleTimeString('en-US', { hour12: false });
+
+    // Build the log message
+    let log = `[${time}] ${level}: ${message}`;
+
+    // Add type tag if present (AUDIT, SECURITY, PERFORMANCE, etc.)
+    if (type) {
+      log = `[${time}] ${level} [${type}]:`;
+    }
+
+    // Add metadata if present (but exclude stack traces in development for cleaner output)
+    const cleanMeta = { ...meta };
+    delete cleanMeta.stack;
+    delete cleanMeta.timestamp;
+
+    if (Object.keys(cleanMeta).length > 0) {
+      // Format metadata in a clean way
+      const metaStr = Object.entries(cleanMeta)
+        .filter(([key, value]) => value !== undefined && value !== null)
+        .map(([key, value]) => {
+          if (typeof value === 'object') {
+            return `${key}=${JSON.stringify(value)}`;
+          }
+          return `${key}=${value}`;
+        })
+        .join(' ');
+
+      if (metaStr) {
+        log += ` | ${metaStr}`;
+      }
+    }
+
+    // Only show stack trace for actual errors in development
+    if (info.stack && process.env.NODE_ENV === 'development' && info.level.includes('error')) {
+      log += `\n${info.stack}`;
+    }
+
+    return log;
+  })
 );
 
 // Define transports

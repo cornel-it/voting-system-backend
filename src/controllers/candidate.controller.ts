@@ -7,6 +7,7 @@ import { NotificationService } from '../services/notification.service';
 import { AppError } from '../utils/errors';
 import { UserRole } from '@prisma/client';
 import { validationResult } from 'express-validator';
+import { prisma } from '../config/database';
 
 interface AuthRequest extends Request {
   user?: {
@@ -20,10 +21,7 @@ interface AuthRequest extends Request {
 export class CandidateController {
   private candidateService: CandidateService;
 
-  constructor(
-    private auditService: AuditService,
-    private notificationService: NotificationService
-  ) {
+  constructor() {
     this.candidateService = CandidateService.getInstance();
   }
 
@@ -41,8 +39,31 @@ export class CandidateController {
         });
       }
 
-      const candidateData = req.body;
       const submittedBy = req.user!.id;
+
+      // Fetch authenticated user's data to populate candidate information
+      const user = await prisma.user.findUnique({
+        where: { id: submittedBy },
+      });
+
+      if (!user) {
+        throw new AppError('User not found', 404);
+      }
+
+      // Merge user data with request body to create complete candidate data
+      const candidateData = {
+        ...req.body,
+        studentId: user.studentId,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        middleName: user.middleName,
+        email: user.email,
+        phone: user.phone || '', // Default to empty string if null
+        faculty: user.faculty,
+        department: user.department,
+        course: user.course,
+        yearOfStudy: user.yearOfStudy,
+      };
 
       // Create candidate with comprehensive validation
       const candidate = await this.candidateService.createCandidate(candidateData, submittedBy) as any;
@@ -248,7 +269,7 @@ export class CandidateController {
       // Log approval
       await AuditService.logAction({
         action: 'CANDIDATE_APPROVED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: approvedBy,
         metadata: {
@@ -301,7 +322,7 @@ export class CandidateController {
       // Log rejection
       await AuditService.logAction({
         action: 'CANDIDATE_REJECTED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: rejectedBy,
         metadata: {
@@ -351,7 +372,7 @@ export class CandidateController {
       // Log disqualification
       await AuditService.logAction({
         action: 'CANDIDATE_DISQUALIFIED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: disqualifiedBy,
         metadata: {
@@ -401,7 +422,7 @@ export class CandidateController {
       // Log running mate addition
       await AuditService.logAction({
         action: 'RUNNING_MATE_ADDED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: addedBy,
         metadata: {
@@ -457,7 +478,7 @@ export class CandidateController {
       // Log running mate removal
       await AuditService.logAction({
         action: 'RUNNING_MATE_REMOVED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: removedBy,
         metadata: {
@@ -696,7 +717,7 @@ export class CandidateController {
       // Log export operation
       await AuditService.logAction({
         action: 'CANDIDATES_EXPORTED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'MEDIUM',
         userId: exportedBy,
         metadata: {
@@ -758,7 +779,7 @@ export class CandidateController {
       // Log bulk operation
       await AuditService.logAction({
         action: 'BULK_CANDIDATES_APPROVED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: approvedBy,
         metadata: {
@@ -816,7 +837,7 @@ export class CandidateController {
       // Log bulk operation
       await AuditService.logAction({
         action: 'BULK_CANDIDATES_REJECTED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: rejectedBy,
         metadata: {
@@ -871,7 +892,7 @@ export class CandidateController {
       // Log status update
       await AuditService.logAction({
         action: `CANDIDATE_STATUS_UPDATED_TO_${status}`,
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: updatedBy,
         metadata: {

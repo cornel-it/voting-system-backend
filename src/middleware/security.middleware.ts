@@ -4,7 +4,7 @@ import { Request, Response, NextFunction } from 'express';
 import helmet from 'helmet';
 import { AuthRequest } from './auth.middleware';
 import { AppError } from '../utils/errors';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import crypto from 'crypto';
 import rateLimit from 'express-rate-limit';
 
@@ -190,7 +190,7 @@ export const ipWhitelist = (allowedIPs: string[]) => {
 export const ipBlacklist = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const clientIP = req.ip;
-    const isBlacklisted = await redis.get(`blacklist:ip:${clientIP}`);
+    const isBlacklisted = await redis?.get(`blacklist:ip:${clientIP}`);
 
     if (isBlacklisted) {
       return res.status(403).json({
@@ -232,7 +232,7 @@ export const sessionHijackingProtection = async (req: AuthRequest, res: Response
       return next();
     }
 
-    const sessionData = await redis.get(`session:${req.user.sessionId}`);
+    const sessionData = await redis?.get(`session:${req.user.sessionId}`);
     if (!sessionData) {
       throw new AppError('Session expired', 401);
     }
@@ -243,14 +243,14 @@ export const sessionHijackingProtection = async (req: AuthRequest, res: Response
     // Check if fingerprint matches
     if (session.fingerprint !== currentFingerprint) {
       // Possible session hijacking
-      await redis.del(`session:${req.user.sessionId}`);
+      await redis?.del(`session:${req.user.sessionId}`);
 
       throw new AppError('Session security violation detected', 401);
     }
 
     // Update session last activity
     session.lastActivity = new Date().toISOString();
-    await redis.setex(`session:${req.user.sessionId}`, 86400, JSON.stringify(session)); // 24 hours
+    await redis?.setex(`session:${req.user.sessionId}`, 86400, JSON.stringify(session)); // 24 hours
 
     next();
   } catch (error) {
@@ -263,10 +263,10 @@ export const bruteForceProtection = (identifier: string, maxAttempts: number = 5
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
       const key = `brute:${identifier}:${req.ip}`;
-      const attempts = await redis.get(key);
+      const attempts = await redis?.get(key);
 
       if (attempts && parseInt(attempts) >= maxAttempts) {
-        const ttl = await redis.ttl(key);
+        const ttl = await redis?.ttl(key);
         return res.status(429).json({
           success: false,
           error: 'Too many failed attempts. Please try again later.',
@@ -279,12 +279,12 @@ export const bruteForceProtection = (identifier: string, maxAttempts: number = 5
       res.json = function(body: any) {
         // If authentication failed, increment attempts
         if (body.success === false && res.statusCode === 401) {
-          redis.incr(key).then(() => {
-            redis.expire(key, Math.ceil(windowMs / 1000));
+          redis?.incr(key).then(() => {
+            redis?.expire(key, Math.ceil(windowMs / 1000));
           });
         } else if (body.success === true) {
           // If successful, clear attempts
-          redis.del(key);
+          redis?.del(key);
         }
 
         return originalJson.call(this, body);

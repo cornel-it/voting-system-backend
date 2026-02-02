@@ -20,16 +20,9 @@ interface AuthRequest extends Request {
 export class VoteController {
   private static instance: VoteController;
   private voteService: VoteService;
-  private auditService: AuditService;
-  private notificationService: NotificationService;
 
   private constructor() {
     this.voteService = VoteService.getInstance();
-    // Import other singleton services
-    const { AuditService } = require('../services/audit.service');
-    const { NotificationService } = require('../services/notification.service');
-    this.auditService = AuditService.getInstance();
-    this.notificationService = NotificationService.getInstance();
   }
 
   public static getInstance(): VoteController {
@@ -337,7 +330,7 @@ export class VoteController {
       // Log vote tallying
       await AuditService.logAction({
         action: 'VOTES_TALLIED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId,
         entityType: 'Election',
@@ -741,7 +734,7 @@ export class VoteController {
       // Log export action
       await AuditService.logAction({
         action: 'VOTING_DATA_EXPORTED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId,
         entityType: 'Election',

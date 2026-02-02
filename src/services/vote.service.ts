@@ -6,7 +6,7 @@ import { NotificationService } from './notification.service';
 import { AuditService } from './audit.service';
 import { AppError } from '../utils/errors';
 import { generateVerificationCode, generateUniqueId } from '../utils/helpers';
-import { redis, publish, setCache, getCache, acquireLock, releaseLock } from '../config/redis';
+import { redis, publish, setCache, getCache, acquireLock, releaseLock, isDisabled } from '../config/redis';
 import { logger } from '../utils/logger';
 import * as crypto from 'crypto';
 import { encryptionService } from '../utils/encryption';
@@ -324,7 +324,7 @@ export class VoteService {
     });
 
     // Clear cache
-    await redis.del(`voting_session_${sessionId}`);
+    await redis?.del(`voting_session_${sessionId}`);
 
     // Log session end
     await AuditService.logAction({
@@ -567,7 +567,7 @@ export class VoteService {
       await this.updateRealTimeStats(session.electionId);
 
       // Clear session cache
-      await redis.del(`voting_session_${sessionId}`);
+      await redis?.del(`voting_session_${sessionId}`);
 
       return receipt;
     });
@@ -1390,8 +1390,8 @@ export class VoteService {
 
   private async updateVotingStatistics(electionId: string, votingTime: number, tx: any) {
     // Store voting time for analytics
-    await redis.lpush(`voting_times:${electionId}`, votingTime.toString());
-    await redis.ltrim(`voting_times:${electionId}`, 0, 999); // Keep last 1000 times
+    await redis?.lpush(`voting_times:${electionId}`, votingTime.toString());
+    await redis?.ltrim(`voting_times:${electionId}`, 0, 999); // Keep last 1000 times
   }
 
   private async updateRealTimeStats(electionId: string) {
@@ -1636,10 +1636,10 @@ export class VoteService {
   }
 
   private async calculateAverageVotingTime(electionId: string): Promise<number> {
-    const times = await redis.lrange(`voting_times:${electionId}`, 0, -1);
-    if (times.length === 0) return 300000; // 5 minutes default
+    const times = await redis?.lrange(`voting_times:${electionId}`, 0, -1);
+    if (!times || times.length === 0) return 300000; // 5 minutes default
 
-    const numericTimes = times.map(t => parseInt(t)).filter(t => !isNaN(t));
+    const numericTimes = (times ?? []).map(t => parseInt(t)).filter(t => !isNaN(t));
     return numericTimes.reduce((a, b) => a + b, 0) / numericTimes.length;
   }
 
@@ -2281,7 +2281,7 @@ export class VoteService {
       // Log the invalidation
       await AuditService.logAction({
         action: 'VOTE_INVALIDATED',
-        category: 'ADMIN',
+        category: 'SYSTEM',
         severity: 'HIGH',
         userId: adminId,
         electionId: vote.electionId,

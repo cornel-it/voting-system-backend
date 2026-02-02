@@ -1,18 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppError } from '../utils/errors';
 import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
-import winston from 'winston';
-
-const logger = winston.createLogger({
-  level: 'error',
-  format: winston.format.json(),
-  transports: [
-    new winston.transports.File({ filename: 'error.log', level: 'error' }),
-    new winston.transports.Console({
-      format: winston.format.simple()
-    })
-  ]
-});
+import logger from '../utils/logger';
 
 /**
  * Global error handler middleware
@@ -25,16 +14,7 @@ export const errorHandler = (
 ) => {
   let error = { ...err } as any;
   error.message = err.message;
-
-  // Log error
-  logger.error({
-    message: err.message,
-    stack: err.stack,
-    url: req.originalUrl,
-    method: req.method,
-    ip: req.ip,
-    userId: (req as any).user?.id
-  });
+  let shouldLog = true; // Flag to prevent duplicate logging
 
   // Prisma errors
   if (err instanceof PrismaClientKnownRequestError) {
@@ -60,13 +40,17 @@ export const errorHandler = (
     }
   }
 
-  // JWT errors
+  // JWT errors - these are common and don't need stack traces
   if (err.name === 'JsonWebTokenError') {
     error = new AppError('Invalid token', 401);
+    logger.warn(`Auth error: Invalid token | ${req.method} ${req.originalUrl} | ip=${req.ip}`);
+    shouldLog = false; // Already logged above
   }
 
   if (err.name === 'TokenExpiredError') {
     error = new AppError('Token has expired', 401);
+    logger.info(`Auth error: Token expired | ${req.method} ${req.originalUrl} | ip=${req.ip}`);
+    shouldLog = false; // Already logged above
   }
 
   // Validation errors from express-validator
@@ -92,15 +76,32 @@ export const errorHandler = (
     }
   }
 
+  // Log error with context (if not already logged)
+  if (shouldLog) {
+    const isOperationalError = err instanceof AppError;
+    const statusCode = error.statusCode || 500;
+
+    // Only log full stack traces for server errors (5xx) or unknown errors
+    if (statusCode >= 500 || !isOperationalError) {
+      logger.error(`${error.message || err.message} | ${req.method} ${req.originalUrl} | status=${statusCode} ip=${req.ip} user=${(req as any).user?.id || 'none'}`, {
+        stack: err.stack,
+        statusCode
+      });
+    } else {
+      // For client errors (4xx), log without stack trace for cleaner logs
+      logger.warn(`${error.message || err.message} | ${req.method} ${req.originalUrl} | status=${statusCode} ip=${req.ip} user=${(req as any).user?.id || 'none'}`);
+    }
+  }
+
   // Send error response
   res.status(error.statusCode || 500).json({
     success: false,
     error: {
       message: error.message || 'Server Error',
       statusCode: error.statusCode || 500,
-      ...(process.env.NODE_ENV === 'development' && { 
+      ...(process.env.NODE_ENV === 'development' && {
         stack: err.stack,
-        details: error.details 
+        details: error.details
       })
     }
   });

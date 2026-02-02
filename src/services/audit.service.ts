@@ -1,6 +1,6 @@
 import { PrismaClient, AuditLog, UserRole, ElectionStatus } from '@prisma/client';
 import { prisma } from '../config/database';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { logger } from '../utils/logger';
 import { AppError, ValidationError } from '../utils/errors';
 import { encryptionService } from '../utils/encryption';
@@ -434,7 +434,7 @@ export class AuditService {
   ): Promise<ComplianceReport> {
     try {
       const cacheKey = `compliance-report:${startDate.getTime()}-${endDate.getTime()}`;
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
 
       if (cached) {
         return JSON.parse(cached);
@@ -465,7 +465,7 @@ export class AuditService {
       };
 
       // Cache for 1 hour
-      await redis.setex(cacheKey, 3600, JSON.stringify(report));
+      await redis?.setex(cacheKey, 3600, JSON.stringify(report));
 
       logger.info('Compliance report generated', {
         period: `${startDate.toISOString()} - ${endDate.toISOString()}`,
@@ -488,7 +488,7 @@ export class AuditService {
   ): Promise<AuditAnalytics> {
     try {
       const cacheKey = `audit-analytics:${startDate.getTime()}-${endDate.getTime()}`;
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
 
       if (cached) {
         return JSON.parse(cached);
@@ -515,7 +515,7 @@ export class AuditService {
       };
 
       // Cache for 30 minutes
-      await redis.setex(cacheKey, 1800, JSON.stringify(analytics));
+      await redis?.setex(cacheKey, 1800, JSON.stringify(analytics));
 
       return analytics;
     } catch (error) {
@@ -708,7 +708,7 @@ export class AuditService {
     }
 
     // Check for admin actions
-    if (data.category === 'ADMIN' || data.action.includes('ADMIN')) {
+    if (data.category === 'SYSTEM' || data.action.includes('ADMIN')) {
       riskFactors.push('admin_action');
     }
 

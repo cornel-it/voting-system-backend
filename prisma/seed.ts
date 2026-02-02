@@ -129,7 +129,52 @@ async function main() {
 
   console.log('✅ Created system configurations');
 
-  console.log('🎉 Database seeding completed successfully!');
+  // ============================================
+  // SEED SAMPLE CANDIDATE PRE-REGISTRATIONS (Optional)
+  // ============================================
+  if (process.env.SEED_SAMPLE_APPLICATIONS === 'true') {
+    console.log('\n📋 Creating sample candidate pre-registrations...');
+
+    const sampleApplications = [
+      {
+        studentId: 'ICT123-2001/2023',
+        email: 'candidate1@students.unielect.com',
+        firstName: 'Alice',
+        lastName: 'Williams',
+        faculty: 'Faculty of Computing and IT',
+        department: 'Software Engineering',
+        course: 'BSc Software Engineering',
+        yearOfStudy: 3,
+        intendedPosition: 'Student President',
+        reason: 'I am passionate about student welfare and have served as class representative for 2 years. I believe in transparent leadership and want to bridge the gap between students and administration.'
+      },
+      {
+        studentId: 'BUS789-3001/2022',
+        email: 'candidate2@students.unielect.com',
+        firstName: 'Robert',
+        lastName: 'Brown',
+        faculty: 'Faculty of Business',
+        department: 'Business Administration',
+        course: 'Bachelor of Business Administration',
+        yearOfStudy: 4,
+        intendedPosition: 'Secretary General',
+        reason: 'With my background in business administration and experience in event organization, I am well-equipped to manage student council operations efficiently.'
+      }
+    ];
+
+    for (const app of sampleApplications) {
+      await prisma.candidatePreRegistration.upsert({
+        where: {
+          studentId: app.studentId
+        },
+        update: {},
+        create: app
+      });
+      console.log(`   ✅ Created application: ${app.firstName} ${app.lastName}`);
+    }
+  }
+
+  console.log('\n🎉 Database seeding completed successfully!');
   console.log('\n📋 Created Resources:');
   console.log(`   👤 Users: ${voters.length + 2} (1 Super Admin, 1 Admin, ${voters.length} Voters)`);
   console.log(`   ⚙️  System Configs: ${systemConfigs.length}`);
@@ -137,6 +182,8 @@ async function main() {
   console.log('   Super Admin: admin@unielect.com / admin123');
   console.log('   Admin: moderator@unielect.com / admin123');
   console.log('   Students: student1@unielect.com to student5@unielect.com / admin123');
+  console.log('\n💡 Tip: Set SEED_SAMPLE_APPLICATIONS=true to seed candidate applications');
+  console.log('   IMPORTANT: Change default passwords after first login!');
 }
 
 main()

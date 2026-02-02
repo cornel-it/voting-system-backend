@@ -1,6 +1,6 @@
 import { PrismaClient, Election, Result, Vote, Candidate, Position } from '@prisma/client';
 import { prisma } from '../config/database';
-import { redis } from '../config/redis';
+import { redis, isDisabled } from '../config/redis';
 import { logger, logAudit } from '../utils/logger';
 import { AppError } from '../utils/errors';
 import { emailService } from '../utils/email';
@@ -226,7 +226,7 @@ export class ResultService {
       // Cache results
       const cacheKey = `election-results:${electionId}:${isDraft ? 'draft' : 'preliminary'}`;
       const cacheTtl = isDraft ? ResultService.CACHE_TTL : ResultService.FINAL_CACHE_TTL;
-      await redis.setex(cacheKey, cacheTtl, JSON.stringify(results));
+      await redis?.setex(cacheKey, cacheTtl, JSON.stringify(results));
 
       // Log calculation
       logAudit('RESULTS_CALCULATED', calculatedBy, {
@@ -258,7 +258,7 @@ export class ResultService {
     // Check cache first
     if (useCache) {
       const cacheKey = `election-results:${electionId}:final`;
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
       if (cached) {
         return JSON.parse(cached);
       }
@@ -348,7 +348,7 @@ export class ResultService {
     // Cache final results
     if (useCache && election.status === 'COMPLETED') {
       const cacheKey = `election-results:${electionId}:final`;
-      await redis.setex(cacheKey, ResultService.FINAL_CACHE_TTL, JSON.stringify(results));
+      await redis?.setex(cacheKey, ResultService.FINAL_CACHE_TTL, JSON.stringify(results));
     }
 
     return results;
@@ -441,7 +441,7 @@ export class ResultService {
     const cacheKey = `voting-analytics:${electionId}`;
     
     if (useCache) {
-      const cached = await redis.get(cacheKey);
+      const cached = await redis?.get(cacheKey);
       if (cached) {
         return JSON.parse(cached);
       }
@@ -561,7 +561,7 @@ export class ResultService {
 
     // Cache analytics
     if (useCache) {
-      await redis.setex(cacheKey, ResultService.CACHE_TTL, JSON.stringify(analytics));
+      await redis?.setex(cacheKey, ResultService.CACHE_TTL, JSON.stringify(analytics));
     }
 
     return analytics;
@@ -590,7 +590,7 @@ export class ResultService {
     }>;
   }> {
     const cacheKey = `live-stats:${electionId}`;
-    const cached = await redis.get(cacheKey);
+    const cached = await redis?.get(cacheKey);
     
     if (cached) {
       return JSON.parse(cached);
@@ -686,7 +686,7 @@ export class ResultService {
     };
 
     // Cache for 30 seconds
-    await redis.setex(cacheKey, 30, JSON.stringify(stats));
+    await redis?.setex(cacheKey, 30, JSON.stringify(stats));
 
     return stats;
   }
@@ -786,9 +786,9 @@ export class ResultService {
     ];
 
     for (const pattern of patterns) {
-      const keys = await redis.keys(pattern);
-      if (keys.length > 0) {
-        await redis.del(...keys);
+      const keys = await redis?.keys(pattern) ?? [];
+      if (keys && keys.length > 0) {
+        await redis?.del(...keys);
       }
     }
   }
